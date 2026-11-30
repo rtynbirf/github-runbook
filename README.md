@@ -1,9 +1,3 @@
-<div align="center">
-
-<a href="https://github.com/rtynbirf/github-runbook"><img src="banner.png" width="100%" alt="github-runbook — штандарт мастерской в каноне ORNAMENTAL MYTHO-REALISM"></a>
-
-</div>
-
 <!--ФОРЖ:МУЗА:НАЧАЛО-->
 <div align="center">
   <img src="https://cdn.jsdelivr.net/gh/rtynbirf/github-runbook@main/repo-muse.svg" width="100%" alt="Муза github-runbook: мастерская ЧЕРТЁЖ-РУНБУК, кузня ПОЛИМАТ, раунд 12 · REVE=РЕВО" />
@@ -19,8 +13,20 @@
 
 | ФАЙЛОВ | ПАПОК | КОММИТОВ | ОБНОВЛЕНО | РЕЛИЗОВ |
 |---:|---:|---:|---|---:|
-| 142 | 12 | 213 | 2026-11-28 | 1 |
+| 147 | 15 | 226 | 2026-11-30 | 1 |
 <!--ФОРЖ:ПАСПОРТ:КОНЕЦ-->
+
+# github-runbook
+
+<div align="center">
+
+<a href="https://github.com/rtynbirf/github-runbook"><img src="banner.png" width="100%" alt="github-runbook — штандарт мастерской в каноне ORNAMENTAL MYTHO-REALISM"></a>
+
+</div>
+
+
+
+
 
 # github-runbook
 
