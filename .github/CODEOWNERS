@@ -1,0 +1,4 @@
+# CODEOWNERS тела «github-runbook» — владельцы обязательны к ревью
+# Замер М-26: 0 живых тел без CODEOWNERS.
+*       @rtynbirf
+/.github/  @rtynbirf
