@@ -59,7 +59,15 @@ def _relative(path: Path, root: Path) -> str:
 def _iter_files(root: Path) -> tuple[list[Path], list[str]]:
     files: list[Path] = []
     errors: list[str] = []
-    for current, dirs, names in __import__("os").walk(root, topdown=True, followlinks=False):
+    if not root.is_dir():
+        return [], [f"repository root is not an accessible directory: {root}"]
+
+    def record_walk_error(exc: OSError) -> None:
+        errors.append(f"walk: {exc.filename or root}: {type(exc).__name__}: {exc}")
+
+    for current, dirs, names in __import__("os").walk(
+        root, topdown=True, followlinks=False, onerror=record_walk_error
+    ):
         base = Path(current)
         dirs[:] = sorted(
             name for name in dirs
@@ -199,9 +207,15 @@ def understand_repository(root: Path) -> RepositoryModel:
             "Determine the intended licensing terms before adding a license file.")
 
     # A model is stable for the same observed tree; timestamps are intentionally absent.
+    file_digests: list[tuple[str, str]] = []
+    for name, path in sorted(rel_files.items()):
+        try:
+            file_digests.append((name, hashlib.sha256(path.read_bytes()).hexdigest()))
+        except OSError as exc:
+            errors.append(f"{name}: read failed: {type(exc).__name__}: {exc}")
+
     model_payload = {
-        "files": sorted((name, hashlib.sha256(path.read_bytes()).hexdigest())
-                        for name, path in rel_files.items()),
+        "files": file_digests,
         "python_files": python_paths,
         "test_files": test_paths,
         "packages": packages,
