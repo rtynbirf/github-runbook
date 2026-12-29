@@ -10,7 +10,7 @@ from pathlib import Path
 from scripts.governor_core import (
     ActionClass, Authority, Evidence, EvidenceStatus, FindingStatus,
     GovernorFSM, InvalidTransition, Norm, NormClass, State,
-    VerificationReceipt, decide, evaluate_norm, verify_receipt,
+    VerificationReceipt, decide, evaluate_norm, evaluate_and_decide, verify_receipt,
 )
 
 
@@ -199,6 +199,60 @@ class GovernorCoreTests(unittest.TestCase):
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(rows[-1]["event"], "controlled_eligible")
             self.assertEqual(rows[-1]["evidence"]["policy_decision"]["action_class"], "CONTROLLED")
+
+    def test_conflicting_applicable_norms_block_the_entire_fact_group(self):
+        actual = evidence(value="write")
+        first = norm(norm_id="N-1", expected="write")
+        second = norm(norm_id="N-2", expected="read")
+        results = evaluate_and_decide(
+            [first, second], ["rtynbirf/example"], [actual],
+            allowed_controlled_actions=frozenset({"set_workflow_permissions"}),
+            now=NOW,
+        )
+        self.assertEqual(len(results), 2)
+        self.assertTrue(all(decision.action_class is ActionClass.BLOCKED
+                            for _, decision in results))
+        self.assertTrue(all("conflicting applicable norms" in decision.reason
+                            for _, decision in results))
+
+    def test_non_applicable_conflicting_norm_does_not_block(self):
+        first = norm(norm_id="N-1", expected="read", authority=Authority.AUTO,
+                     action_kind="set_workflow_permissions")
+        excluded = norm(norm_id="N-2", expected="write", scope="rtynbirf/other")
+        results = evaluate_and_decide(
+            [first, excluded], ["rtynbirf/example"], [evidence()],
+            allowed_auto_actions=frozenset({"set_workflow_permissions"}),
+            now=NOW,
+        )
+        self.assertEqual(results[0][1].action_class, ActionClass.AUTO)
+        self.assertEqual(results[1][0].status, FindingStatus.NOT_APPLICABLE)
+
+    def test_unknown_applicable_norm_blocks_sibling_action(self):
+        first = norm(norm_id="N-1", expected="read", authority=Authority.AUTO,
+                     action_kind="set_workflow_permissions")
+        second = norm(norm_id="N-2", expected="read",
+                      conditions=(("is_private", True),))
+        results = evaluate_and_decide(
+            [first, second], ["rtynbirf/example"], [evidence()],
+            allowed_auto_actions=frozenset({"set_workflow_permissions"}),
+            now=NOW,
+        )
+        self.assertEqual(results[0][1].action_class, ActionClass.BLOCKED)
+        self.assertEqual(results[1][0].status, FindingStatus.UNKNOWN)
+        self.assertIn("UNKNOWN", results[0][1].reason)
+
+    def test_same_expected_value_does_not_create_norm_conflict(self):
+        first = norm(norm_id="N-1", expected="read", authority=Authority.AUTO,
+                     action_kind="set_workflow_permissions")
+        second = norm(norm_id="N-2", expected="read", authority=Authority.AUTO,
+                      action_kind="set_workflow_permissions")
+        results = evaluate_and_decide(
+            [first, second], ["rtynbirf/example"], [evidence()],
+            allowed_auto_actions=frozenset({"set_workflow_permissions"}),
+            now=NOW,
+        )
+        self.assertTrue(all(decision.action_class is ActionClass.AUTO
+                            for _, decision in results))
 
     def test_self_verification_fails(self):
         receipt = VerificationReceipt(
