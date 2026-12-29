@@ -196,7 +196,8 @@ def execute_order(root: Path, order: WorkOrder, *, allow_commands: frozenset[tup
         before = digest(target.read_bytes()) if target.is_file() else None
         return WorkReceipt(order.work_id, "BLOCKED", order.path, before, None,
                            "NOT_RUN", "verification command is not allowlisted")
-    before = digest(target.read_bytes()) if target.is_file() else None
+    order_original_bytes = target.read_bytes() if target.is_file() else None
+    before = digest(order_original_bytes) if order_original_bytes is not None else None
     if order.kind == "create_file":
         if target.exists():
             return WorkReceipt(order.work_id, "BLOCKED", order.path, before, None,
@@ -222,12 +223,40 @@ def execute_order(root: Path, order: WorkOrder, *, allow_commands: frozenset[tup
         return WorkReceipt(order.work_id, "FAILED", order.path, before, after,
                            "FAIL", "post-write bytes differ from requested content")
     if order.verify_command:
-        completed = subprocess.run(list(order.verify_command), cwd=root, text=True,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   timeout=300, check=False)
-        if completed.returncode:
+        try:
+            completed = subprocess.run(list(order.verify_command), cwd=root, text=True,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       timeout=300, check=False)
+            verification_failed = completed.returncode != 0
+            verification_detail = completed.stdout[-4000:]
+        except subprocess.SubprocessError as exc:
+            verification_failed = True
+            verification_detail = f"{type(exc).__name__}: {exc}"
+        if verification_failed:
+            # Roll back only while the target still contains exactly our payload.
+            # Never overwrite a concurrent change made by another process.
+            try:
+                if target.is_file() and digest(target.read_bytes()) == digest(payload):
+                    if before is None:
+                        target.unlink()
+                    else:
+                        original = order_original_bytes
+                        fd, temporary = tempfile.mkstemp(prefix=".governor-rollback-", dir=str(target.parent))
+                        try:
+                            with os.fdopen(fd, "wb") as stream:
+                                stream.write(original)
+                                stream.flush()
+                                os.fsync(stream.fileno())
+                            os.replace(temporary, target)
+                        finally:
+                            if os.path.exists(temporary):
+                                os.unlink(temporary)
+                else:
+                    verification_detail += "; rollback skipped: target changed concurrently"
+            except OSError as exc:
+                verification_detail += f"; rollback failed: {type(exc).__name__}: {exc}"
             return WorkReceipt(order.work_id, "FAILED", order.path, before, after,
-                               "FAIL", completed.stdout[-4000:])
+                               "FAIL", verification_detail)
     return WorkReceipt(order.work_id, "VERIFIED", order.path, before, after,
                        "PASS", "content read-back and SHA-256 verification passed")
 
