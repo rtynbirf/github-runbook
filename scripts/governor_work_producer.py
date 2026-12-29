@@ -261,9 +261,13 @@ def execute_order(root: Path, order: WorkOrder, *, allow_commands: frozenset[tup
                        "PASS", "content read-back and SHA-256 verification passed")
 
 
-def run_production(root: Path, orders: list[WorkOrder], ledger_path: Path,
+def run_production(root: Path, orders: list[WorkOrder] | Path, ledger_path: Path,
                    *, allow_commands: frozenset[tuple[str, ...]] = frozenset()) -> list[WorkReceipt]:
     root = root.resolve()
+    # Accept a JSONL work-order file as well as an already parsed collection.
+    # Both entry points pass through the same schema and duplicate-ID checks.
+    if isinstance(orders, Path):
+        orders = load_orders(orders)
     receipts: list[WorkReceipt] = []
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
     for order in sorted(orders, key=lambda item: (item.priority, item.work_id)):
