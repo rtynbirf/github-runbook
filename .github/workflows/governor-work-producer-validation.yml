@@ -1,0 +1,35 @@
+name: Governor Work Producer Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/governor_work_producer.py"
+      - "tests/test_governor_work_producer.py"
+      - "tests/test_governor_autonomous_discovery.py"
+      - "scripts/governor_repository_understanding.py"
+      - "tests/test_governor_repository_understanding.py"
+      - "scripts/governor_autonomous_cycle.py"
+      - "tests/test_governor_autonomous_cycle.py"
+      - ".github/workflows/governor-work-producer-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  work-producer-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run production engine tests
+        run: python -m unittest discover -s tests -p 'test_governor_work_producer.py' -v
+      - name: Run autonomous discovery tests
+        run: python -m unittest discover -s tests -p 'test_governor_autonomous_discovery.py' -v
+      - name: Run repository understanding tests
+        run: python -m unittest discover -s tests -p 'test_governor_repository_understanding.py' -v
+      - name: Run autonomous production cycle tests
+        run: python -m unittest discover -s tests -p 'test_governor_autonomous_cycle.py' -v

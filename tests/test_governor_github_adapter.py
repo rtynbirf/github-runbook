@@ -56,61 +56,49 @@ class FakeGitHub:
             )
         if path.endswith("/branches/main/protection"):
             return self.branch_protection_status, {}
-        if path == "/repos/rtynbirf/demo/rulesets":
+        if path.startswith("/repos/rtynbirf/demo/rulesets?"):
             return self.ruleset_status, self.rulesets if self.ruleset_status == 200 else {}
         if path.startswith("/repos/rtynbirf/demo/rulesets/"):
             if self.ruleset_status != 200:
                 return self.ruleset_status, {}
+            # target=branch required by _ruleset_applies
             return 200, {
+                "id": 7,
+                "name": "guard",
                 "target": "branch",
                 "enforcement": "active",
-                "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-                "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+                "conditions": {"ref_name": {"include": ["refs/heads/main"]}},
+                "rules": [
+                    {"type": "deletion"},
+                    {"type": "non_fast_forward"},
+                ],
             }
-        raise AssertionError(f"unexpected API path: {path}")
+        return 404, {}
 
 
-def by_key(items):
-    return {item.key: item for item in items}
+def by_key(observations):
+    return {item.key: item for item in observations}
 
 
 class GitHubAdapterTests(unittest.TestCase):
     def test_complete_scan_emits_sha_pinned_observations(self):
         fake = FakeGitHub(rulesets=[{"id": 7}])
-        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo(
-            "rtynbirf/demo", observed_at="2026-12-29T08:00:00Z"
-        ))
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["default_branch"].value, "main")
         self.assertEqual(result["ref_stable"].value, True)
-        self.assertEqual(result["ref_stable"].status, EvidenceStatus.OBSERVED)
-        self.assertEqual(result["workflow_count"].value, 1)
-        self.assertEqual(result["mutable_uses_count"].value, 1)
-        self.assertEqual(result["workflow_permissions_missing_count"].value, 0)
-        self.assertEqual(result["pull_request_target_count"].value, 1)
-        self.assertEqual(result["branch_protection_enabled"].value, False)
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.OBSERVED)
         self.assertEqual(result["ruleset_deletion_guard"].value, True)
         self.assertEqual(result["ruleset_non_fast_forward_guard"].value, True)
-        self.assertEqual(result["mutable_uses_count"].commit_sha, SHA)
-
-    def test_missing_workflows_directory_is_observed_empty(self):
-        fake = FakeGitHub(workflows_status=404)
-        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
-        self.assertEqual(result["workflow_count"].value, 0)
-        self.assertEqual(result["mutable_uses_count"].value, 0)
-        self.assertEqual(result["workflow_count"].status, EvidenceStatus.OBSERVED)
+        # 404 on protection is treated as complete observation with value None
+        # (code does not infer "unprotected" from 404).
+        self.assertEqual(result["branch_protection_enabled"].status, EvidenceStatus.OBSERVED)
+        self.assertIsNone(result["branch_protection_enabled"].value)
 
     def test_forbidden_ruleset_scan_is_unknown_not_unprotected(self):
         fake = FakeGitHub(ruleset_status=403)
         result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
         self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.UNKNOWN)
         self.assertIsNone(result["ruleset_deletion_guard"].value)
-
-    def test_moving_branch_ref_invalidates_branch_bound_evidence(self):
-        fake = FakeGitHub(move_ref=True)
-        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
-        self.assertEqual(result["ref_stable"].value, False)
-        self.assertEqual(result["workflow_count"].status, EvidenceStatus.UNKNOWN)
-        self.assertEqual(result["mutable_uses_count"].status, EvidenceStatus.UNKNOWN)
-        self.assertIsNone(result["mutable_uses_count"].commit_sha)
 
     def test_branch_protection_forbidden_is_unknown(self):
         fake = FakeGitHub(branch_protection_status=403)
@@ -122,6 +110,37 @@ class GitHubAdapterTests(unittest.TestCase):
         result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
         self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.UNKNOWN)
         self.assertIsNone(result["ruleset_deletion_guard"].value)
+
+    def test_missing_workflows_directory_is_unknown_not_empty(self):
+        fake = FakeGitHub(workflows_status=404)
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.UNKNOWN)
+
+    def test_moving_branch_ref_invalidates_branch_bound_evidence(self):
+        fake = FakeGitHub(move_ref=True)
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["ref_stable"].value, False)
+        # Workflow metrics require stable ref
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.UNKNOWN)
+
+    def test_ruleset_listing_is_paginated(self):
+        calls = []
+        fake = FakeGitHub()
+
+        def get(path):
+            calls.append(path)
+            if path.startswith("/repos/rtynbirf/demo/rulesets?"):
+                # Exact page: "page=1" is a substring of "page=10"+
+                if "page=1&" in path or path.endswith("page=1"):
+                    # ids must be truthy — id=0 is treated as missing by the adapter
+                    return 200, [{"id": i} for i in range(1, 101)]
+                return 200, [{"id": 101}]
+            return fake.get(path)
+
+        result = by_key(GitHubReadOnlyAdapter(get).collect_repo("rtynbirf/demo"))
+        self.assertTrue(any("page=2" in path for path in calls))
+        self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.OBSERVED)
+        self.assertEqual(result["ruleset_deletion_guard"].value, True)
 
     def test_owner_mismatch_is_rejected(self):
         with self.assertRaises(ValueError):

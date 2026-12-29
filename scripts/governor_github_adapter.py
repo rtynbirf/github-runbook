@@ -114,9 +114,7 @@ class GitHubReadOnlyAdapter:
         if before_sha and SHA_RE.fullmatch(before_sha):
             workflow_path = f"{repo_path}/contents/.github/workflows?ref={before_sha}"
             workflow_status, workflow_data = self._get(workflow_path)
-            if workflow_status == 404:
-                workflow_complete = True
-            elif workflow_status == 200 and isinstance(workflow_data, list):
+            if workflow_status == 200 and isinstance(workflow_data, list):
                 workflow_items = [
                     item for item in workflow_data
                     if isinstance(item, dict)
@@ -155,15 +153,30 @@ class GitHubReadOnlyAdapter:
             )
             if protection_status == 200:
                 protection_enabled = True
-            elif protection_status == 404:
-                protection_enabled = False
+            # 404 is ambiguous across GitHub permission and resource visibility
+            # boundaries; do not infer "unprotected" from an unavailable response.
 
         ruleset_status = 0
         deletion_guard: bool | None = None
         non_fast_forward_guard: bool | None = None
         if branch:
-            ruleset_status, rulesets = self._get(f"{repo_path}/rulesets")
-            if ruleset_status == 200 and isinstance(rulesets, list):
+            rulesets: list[dict[str, Any]] = []
+            ruleset_status = 200
+            rulesets_complete = False
+            page = 1
+            while True:
+                page_status, page_data = self._get(
+                    f"{repo_path}/rulesets?per_page=100&page={page}"
+                )
+                if page_status != 200 or not isinstance(page_data, list):
+                    ruleset_status = page_status
+                    break
+                rulesets.extend(item for item in page_data if isinstance(item, dict))
+                if len(page_data) < 100:
+                    rulesets_complete = True
+                    break
+                page += 1
+            if ruleset_status == 200 and rulesets_complete:
                 deletion_guard = False
                 non_fast_forward_guard = False
                 for item in rulesets:
@@ -246,10 +259,10 @@ class GitHubReadOnlyAdapter:
                 protection_status in (200, 404) and stable_ref),
             add("ruleset_deletion_guard", deletion_guard,
                 f"{repo_path}/rulesets", ruleset_status == 200
-                and deletion_guard is not None and stable_ref),
+                and rulesets_complete and deletion_guard is not None and stable_ref),
             add("ruleset_non_fast_forward_guard", non_fast_forward_guard,
                 f"{repo_path}/rulesets", ruleset_status == 200
-                and non_fast_forward_guard is not None and stable_ref),
+                and rulesets_complete and non_fast_forward_guard is not None and stable_ref),
             add("ref_stable", stable_ref, f"{repo_path}/git/ref/heads",
                 bool(before_sha and after_sha)),
         ])

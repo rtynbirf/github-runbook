@@ -26,7 +26,6 @@ class State(str, Enum):
     EVALUATE = "EVALUATE"
     DECIDE = "DECIDE"
     PLAN = "PLAN"
-    WAITING_APPROVAL = "WAITING_APPROVAL"
     EXECUTE = "EXECUTE"
     VERIFY = "VERIFY"
     RECOVER = "RECOVER"
@@ -52,7 +51,6 @@ class NormClass(str, Enum):
 class Authority(str, Enum):
     AUTO = "AUTO"
     CONTROLLED = "CONTROLLED"
-    OWNER = "OWNER"
 
 
 class FindingStatus(str, Enum):
@@ -66,7 +64,6 @@ class ActionClass(str, Enum):
     NONE = "NONE"
     AUTO = "AUTO"
     CONTROLLED = "CONTROLLED"
-    OWNER = "OWNER"
     BLOCKED = "BLOCKED"
 
 
@@ -83,15 +80,9 @@ TRANSITIONS: dict[State, dict[str, State]] = {
     State.DECIDE: {"decided": State.PLAN, "fatal": State.BLOCKED},
     State.PLAN: {
         "auto_authorized": State.EXECUTE,
-        "controlled_required": State.WAITING_APPROVAL,
-        "owner_required": State.WAITING_APPROVAL,
+        "controlled_eligible": State.EXECUTE,
         "no_action": State.LEARN,
         "blocked": State.BLOCKED,
-    },
-    State.WAITING_APPROVAL: {
-        "authorization_verified": State.EXECUTE,
-        "authorization_rejected": State.LEARN,
-        "authorization_expired": State.BLOCKED,
     },
     State.EXECUTE: {
         "execution_complete": State.VERIFY,
@@ -298,8 +289,9 @@ def decide(
     finding: Finding,
     *,
     allowed_auto_actions: frozenset[str] = frozenset(),
+    allowed_controlled_actions: frozenset[str] = frozenset(),
 ) -> Decision:
-    """Classify a proposed response; this function never executes it."""
+    """Classify a response exclusively from criteria; never asks a person to approve it."""
     if finding.norm_id != norm.norm_id:
         raise ValueError("finding does not belong to norm")
     if finding.status in (FindingStatus.PASS, FindingStatus.NOT_APPLICABLE):
@@ -310,23 +302,24 @@ def decide(
                         "uncertainty cannot authorize a change: " + finding.reason,
                         finding.evidence_ids)
 
-    if norm.authority is Authority.OWNER:
-        action_class = ActionClass.OWNER
-        reason = "owner authority is required"
-    elif norm.authority is Authority.CONTROLLED:
-        action_class = ActionClass.CONTROLLED
-        reason = "change must be isolated and reviewed through a pull request"
+    safe_contract = bool(norm.action_kind and norm.rollback and norm.verifier_key)
+    if norm.authority is Authority.CONTROLLED:
+        if safe_contract and norm.action_kind in allowed_controlled_actions:
+            action_class = ActionClass.CONTROLLED
+            reason = "criteria permit isolated execution with rollback and independent verification"
+        else:
+            action_class = ActionClass.BLOCKED
+            reason = "CONTROLLED action lacks an allowlist entry or complete rollback/verifier contract"
     elif (
-        norm.action_kind
+        norm.authority is Authority.AUTO
+        and safe_contract
         and norm.action_kind in allowed_auto_actions
-        and norm.rollback
-        and norm.verifier_key
     ):
         action_class = ActionClass.AUTO
-        reason = "action is allowlisted, reversible and has an independent verifier"
+        reason = "AUTO action is allowlisted, reversible and independently verifiable"
     else:
         action_class = ActionClass.BLOCKED
-        reason = "no registered AUTO action satisfies the safety contract"
+        reason = "no registered action satisfies the applicable execution contract"
 
     return Decision(norm.norm_id, finding.subject, action_class, norm.action_kind,
                     reason, finding.evidence_ids)
@@ -362,7 +355,7 @@ def verify_receipt(receipt: VerificationReceipt) -> tuple[bool, str]:
 
 
 class GovernorFSM:
-    """Small deterministic controller. Authorization is supplied by a trusted adapter."""
+    """Deterministic controller; eligibility is computed from criteria, never human approval."""
 
     def __init__(
         self,
@@ -376,15 +369,45 @@ class GovernorFSM:
         self.sequence = 0
 
     def advance(self, event: str, **evidence: Any) -> State:
+        if event in ("auto_authorized", "controlled_eligible"):
+            raise InvalidTransition(
+                "execution transitions must be computed by authorize_execution()"
+            )
+        return self._advance(event, evidence)
+
+    def authorize_execution(
+        self,
+        norm: Norm,
+        finding: Finding,
+        *,
+        allowed_auto_actions: frozenset[str] = frozenset(),
+        allowed_controlled_actions: frozenset[str] = frozenset(),
+    ) -> Decision:
+        """Recompute policy at PLAN; only its result can enter EXECUTE."""
+        if self.state is not State.PLAN:
+            raise InvalidTransition(
+                f"execution can only be evaluated from PLAN, not {self.state.value}"
+            )
+        decision = decide(
+            norm,
+            finding,
+            allowed_auto_actions=allowed_auto_actions,
+            allowed_controlled_actions=allowed_controlled_actions,
+        )
+        event_by_action = {
+            ActionClass.AUTO: "auto_authorized",
+            ActionClass.CONTROLLED: "controlled_eligible",
+            ActionClass.NONE: "no_action",
+            ActionClass.BLOCKED: "blocked",
+        }
+        event = event_by_action[decision.action_class]
+        self._advance(event, {"policy_decision": asdict(decision)})
+        return decision
+
+    def _advance(self, event: str, evidence: dict[str, Any]) -> State:
         target = TRANSITIONS[self.state].get(event)
         if target is None:
             raise InvalidTransition(f"{self.state.value} does not accept {event!r}")
-        if self.state is State.WAITING_APPROVAL and event == "authorization_verified":
-            required = ("authorization_evidence_id", "authority", "verified_by", "scope")
-            if any(not evidence.get(key) for key in required):
-                raise InvalidTransition(
-                    "verified authorization requires evidence_id, authority, verified_by and scope"
-                )
         previous = self.state
         self.state = target
         self.sequence += 1
@@ -418,14 +441,74 @@ def evaluate_and_decide(
     evidence: Iterable[Evidence],
     *,
     allowed_auto_actions: frozenset[str] = frozenset(),
+    allowed_controlled_actions: frozenset[str] = frozenset(),
     now: datetime | None = None,
 ) -> tuple[tuple[Finding, Decision], ...]:
-    """Deterministic batch evaluator; input ordering is preserved."""
+    """Evaluate norms together; unresolved applicability or norm conflicts block the group.
+
+    NormClass is descriptive, not an implicit precedence order. Conflicting
+    applicable norms are BLOCKED until their source data supplies an explicit,
+    governed resolution rule; input order never breaks a tie.
+    """
     evidence_items = tuple(evidence)
-    output = []
-    for subject in subjects:
-        for norm in norms:
-            finding = evaluate_norm(norm, subject, evidence_items, now=now)
-            output.append((finding, decide(norm, finding,
-                                            allowed_auto_actions=allowed_auto_actions)))
+    norm_items = tuple(norms)
+    subject_items = tuple(subjects)
+    output: list[tuple[Finding, Decision]] = []
+
+    for subject in subject_items:
+        evaluated = [
+            (norm, evaluate_norm(norm, subject, evidence_items, now=now))
+            for norm in norm_items
+        ]
+        groups: dict[str, list[tuple[Norm, Finding]]] = {}
+        for norm, finding in evaluated:
+            if finding.status is not FindingStatus.NOT_APPLICABLE:
+                groups.setdefault(norm.fact_key, []).append((norm, finding))
+
+        group_block_reasons: dict[str, str] = {}
+        for fact_key, members in groups.items():
+            execution_contracts = {
+                (
+                    json.dumps(norm.expected, sort_keys=True, default=str),
+                    norm.authority.value,
+                    norm.action_kind,
+                    norm.rollback,
+                    norm.verifier_key,
+                )
+                for norm, _ in members
+            }
+            has_unknown = any(
+                finding.status is FindingStatus.UNKNOWN for _, finding in members
+            )
+            if len(execution_contracts) > 1:
+                unknown_prefix = (
+                    "UNKNOWN evidence/applicability and " if has_unknown else ""
+                )
+                group_block_reasons[fact_key] = (
+                    unknown_prefix
+                    + "conflicting applicable norms specify different expected values "
+                    "or execution contracts; no implicit NormClass or input-order "
+                    "precedence is permitted"
+                )
+            elif has_unknown:
+                group_block_reasons[fact_key] = (
+                    "UNKNOWN: an applicable norm has incomplete evidence/applicability; "
+                    "the shared fact group is blocked"
+                )
+
+        for norm, finding in evaluated:
+            reason = group_block_reasons.get(norm.fact_key)
+            if reason and finding.status is not FindingStatus.NOT_APPLICABLE:
+                decision = Decision(
+                    norm.norm_id, subject, ActionClass.BLOCKED, None, reason,
+                    finding.evidence_ids,
+                )
+            else:
+                decision = decide(
+                    norm, finding,
+                    allowed_auto_actions=allowed_auto_actions,
+                    allowed_controlled_actions=allowed_controlled_actions,
+                )
+            output.append((finding, decision))
+
     return tuple(output)

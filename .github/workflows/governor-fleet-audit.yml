@@ -1,0 +1,37 @@
+name: GENESIS Governor — read-only fleet audit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: genesis-governor-read-only-fleet
+  cancel-in-progress: false
+
+jobs:
+  discover-and-observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Capture fleet inventory and repository evidence
+        env:
+          GITHUB_TOKEN: ${{ secrets.GOVERNOR_READ_TOKEN }}
+          GITHUB_OWNER: rtynbirf
+          GOVERNOR_OUTPUT: artifacts/governor
+          GOVERNOR_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          GOVERNOR_SOURCE_SHA: ${{ github.sha }}
+        run: python -m scripts.governor_fleet_audit
+      - name: Upload immutable run evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: governor-fleet-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/governor/
+          if-no-files-found: error
+          retention-days: 90
