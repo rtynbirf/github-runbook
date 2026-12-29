@@ -49,6 +49,19 @@ class RepositoryUnderstandingTests(unittest.TestCase):
         ))
         self.assertTrue(any("pyproject.toml" in error for error in model.errors))
 
+    def test_non_python_source_prevents_false_complete_understanding(self):
+        (self.root / "app.ts").write_text(
+            "export const answer: number = 42;\\n", encoding="utf-8"
+        )
+        model = understand_repository(self.root)
+        self.assertEqual(model.scan_status, "INCOMPLETE")
+        finding = next(
+            item for item in model.findings
+            if item.kind == "source_language_analysis_unsupported"
+        )
+        self.assertIn("app.ts", finding.evidence)
+        self.assertTrue(any("language analysis incomplete" in error for error in model.errors))
+
     def test_detects_todo_and_dynamic_execution(self):
         (self.root / "module.py").write_text(
             "# TODO: finish this\neval('1 + 1')\n", encoding="utf-8"
