@@ -11,6 +11,7 @@ import ast
 import hashlib
 import json
 import re
+import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -84,14 +85,14 @@ def _iter_files(root: Path) -> tuple[list[Path], list[str]]:
     return sorted(files), errors
 
 
-def _read_pyproject(path: Path) -> tuple[dict[str, Any], list[str]]:
+def _read_pyproject(path: Path) -> tuple[dict[str, Any], list[str], list[str]]:
     if not path.exists():
-        return {}, []
+        return {}, [], []
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         project = data.get("project", {})
         if not isinstance(project, dict):
-            return {}, ["pyproject.toml: [project] is not a table"]
+            return {}, [], ["pyproject.toml: [project] is not a table"]
         dependencies = project.get("dependencies", [])
         optional = project.get("optional-dependencies", {})
         names: set[str] = set()
@@ -104,9 +105,9 @@ def _read_pyproject(path: Path) -> tuple[dict[str, Any], list[str]]:
                     for value in values:
                         if isinstance(value, str):
                             names.add(re.split(r"[<>=!~;\[]", value, maxsplit=1)[0].strip())
-        return project, sorted(name for name in names if name)
+        return project, sorted(name for name in names if name), []
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-        return {}, [f"pyproject.toml: {type(exc).__name__}: {exc}"]
+        return {}, [], [f"pyproject.toml: {type(exc).__name__}: {exc}"]
 
 
 def understand_repository(root: Path) -> RepositoryModel:
@@ -127,7 +128,7 @@ def understand_repository(root: Path) -> RepositoryModel:
         path.replace("/", ".") for path in rel_files
         if path.endswith("/__init__.py")
     )
-    project_meta, dependencies = _read_pyproject(root / "pyproject.toml")
+    project_meta, dependencies, metadata_errors = _read_pyproject(root / "pyproject.toml")
 
     def add(kind: str, severity: str, confidence: str, subject: str,
             evidence: list[str], detail: str, suggested: str) -> None:
@@ -138,10 +139,6 @@ def understand_repository(root: Path) -> RepositoryModel:
             tuple(sorted(set(evidence))), detail, suggested,
         ))
 
-    metadata_errors = (
-        _read_pyproject(root / "pyproject.toml")[1]
-        if "pyproject.toml" in rel_files else []
-    )
     errors.extend(metadata_errors)
     if metadata_errors:
         add(
