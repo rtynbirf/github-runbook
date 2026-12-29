@@ -5,6 +5,7 @@ on:
     paths:
       - "scripts/governor_work_producer.py"
       - "tests/test_governor_work_producer.py"
+      - "tests/test_governor_autonomous_discovery.py"
       - ".github/workflows/governor-work-producer-validation.yml"
   workflow_dispatch:
 
