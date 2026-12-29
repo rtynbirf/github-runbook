@@ -71,6 +71,38 @@ class RepositoryUnderstandingTests(unittest.TestCase):
         self.assertIn("unfinished_work_marker", kinds)
         self.assertIn("dynamic_code_execution", kinds)
 
+    def test_extracts_function_class_and_syntactic_call_edges(self):
+        (self.root / "engine.py").write_text(
+            "class Worker:\\n"
+            "    def run(self):\\n"
+            "        return build(self.value)\\n"
+            "def build(value):\\n"
+            "    return normalize(value)\\n",
+            encoding="utf-8",
+        )
+        model = understand_repository(self.root)
+
+        symbols = {(kind, name) for _, kind, name, _ in model.python_symbols}
+        self.assertIn(("class", "Worker"), symbols)
+        self.assertIn(("function", "Worker.run"), symbols)
+        self.assertIn(("function", "build"), symbols)
+
+        calls = {(caller, callee) for _, caller, callee, _ in model.python_calls}
+        self.assertIn(("Worker.run", "build"), calls)
+        self.assertIn(("build", "normalize"), calls)
+
+    def test_call_inventory_is_explicitly_syntactic_not_claimed_as_resolution(self):
+        (self.root / "dynamic.py").write_text(
+            "def invoke(target):\\n"
+            "    return target()\\n",
+            encoding="utf-8",
+        )
+        model = understand_repository(self.root)
+        self.assertIn(
+            ("dynamic.py", "invoke", "target", 2),
+            model.python_calls,
+        )
+
     def test_model_hash_is_deterministic(self):
         (self.root / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
         first = understand_repository(self.root)
