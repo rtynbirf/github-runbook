@@ -29,6 +29,18 @@ class WorkProducerTests(unittest.TestCase):
         self.assertEqual(receipt.status, "BLOCKED")
         self.assertFalse((self.root / "generated.txt").exists())
 
+    def test_failed_verifier_rolls_back_created_file(self):
+        command = ("python", "-c", "raise SystemExit(7)")
+        order = WorkOrder(
+            work_id="rollback-create", subject=str(self.root), kind="create_file",
+            path="generated.txt", content="temporary", rationale="rollback test",
+            verify_command=command,
+        )
+        receipt = execute_order(self.root, order, allow_commands=frozenset({command}))
+        self.assertEqual(receipt.status, "FAILED")
+        self.assertEqual(receipt.verification, "FAIL")
+        self.assertFalse((self.root / "generated.txt").exists())
+
     def test_creates_real_file_and_verifies_bytes(self):
         order = WorkOrder("w1", "repo", "create_file", "docs/DELIVERY.md",
                           "Delivered\n", "close missing delivery note")
