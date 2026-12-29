@@ -24,6 +24,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GOVERNOR_READ_TOKEN }}
           GITHUB_OWNER: rtynbirf
           GOVERNOR_OUTPUT: artifacts/governor
+          GOVERNOR_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          GOVERNOR_SOURCE_SHA: ${{ github.sha }}
         run: python -m scripts.governor_fleet_audit
       - name: Upload immutable run evidence
         if: always()
