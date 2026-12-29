@@ -1,0 +1,40 @@
+name: Governor v2 deterministic validation
+
+on:
+  push:
+    branches:
+      - "governor/**"
+  pull_request:
+    paths:
+      - "scripts/governor_core.py"
+      - "scripts/governor_github_adapter.py"
+      - "scripts/governor_fleet_audit.py"
+      - "tests/test_governor_*.py"
+      - ".github/workflows/governor-v2-validation.yml"
+      - ".github/workflows/governor-fleet-audit.yml"
+      - "docs/GOVERNOR-EXECUTION-CONTRACT.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: governor-v2-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deterministic-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compile all Governor modules and tests
+        run: >-
+          python3 -m py_compile
+          scripts/governor_core.py
+          scripts/governor_github_adapter.py
+          scripts/governor_fleet_audit.py
+          tests/test_governor_core.py
+          tests/test_governor_github_adapter.py
+          tests/test_governor_fleet_audit.py
+      - name: Run complete Governor test suite
+        run: python3 -m unittest discover -s tests -p 'test_governor_*.py' -v
