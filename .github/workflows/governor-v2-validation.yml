@@ -4,6 +4,14 @@ on:
   push:
     branches:
       - "governor/**"
+    paths:
+      - "scripts/governor_core.py"
+      - "scripts/governor_github_adapter.py"
+      - "scripts/governor_fleet_audit.py"
+      - "tests/test_governor_*.py"
+      - "docs/GOVERNOR-EXECUTION-CONTRACT.md"
+      - ".github/workflows/governor-v2-validation.yml"
+      - ".github/workflows/governor-fleet-audit.yml"
   pull_request:
     paths:
       - "scripts/governor_core.py"
@@ -18,8 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: governor-v2-validation-${{ github.ref }}
-  cancel-in-progress: false
+  group: governor-v2-validation-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   deterministic-validation:

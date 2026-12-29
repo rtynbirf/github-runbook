@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: governor-work-producer-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   work-producer-tests:
     runs-on: ubuntu-latest
