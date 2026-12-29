@@ -11,7 +11,6 @@ import ast
 import hashlib
 import json
 import re
-import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -129,7 +128,6 @@ def understand_repository(root: Path) -> RepositoryModel:
         if path.endswith("/__init__.py")
     )
     project_meta, dependencies = _read_pyproject(root / "pyproject.toml")
-    errors.extend(_ for _ in [])
 
     def add(kind: str, severity: str, confidence: str, subject: str,
             evidence: list[str], detail: str, suggested: str) -> None:
@@ -139,6 +137,20 @@ def understand_repository(root: Path) -> RepositoryModel:
             finding_id, kind, severity, confidence, subject,
             tuple(sorted(set(evidence))), detail, suggested,
         ))
+
+    metadata_errors = (
+        _read_pyproject(root / "pyproject.toml")[1]
+        if "pyproject.toml" in rel_files else []
+    )
+    errors.extend(metadata_errors)
+    if metadata_errors:
+        add(
+            "project_metadata_unreadable", "HIGH", "HIGH", "pyproject.toml",
+            ["pyproject.toml"],
+            "Project metadata exists but could not be parsed reliably: "
+            + "; ".join(metadata_errors),
+            "Repair pyproject.toml syntax or encoding, then rerun repository understanding.",
+        )
 
     if "README.md" not in rel_files and "README.rst" not in rel_files and "README" not in rel_files:
         add("documentation_entrypoint_missing", "MEDIUM", "HIGH", "README",
@@ -154,10 +166,6 @@ def understand_repository(root: Path) -> RepositoryModel:
             "Determine test strategy and add focused tests for externally observable behavior.")
 
     import_graph: dict[str, tuple[str, ...]] = {}
-    module_to_path = {
-        Path(path).with_suffix("").as_posix().replace("/", "."): path
-        for path in python_paths
-    }
     for rel in python_paths:
         path = rel_files[rel]
         try:
@@ -206,7 +214,6 @@ def understand_repository(root: Path) -> RepositoryModel:
             [], "No root LICENSE file was observed.",
             "Determine the intended licensing terms before adding a license file.")
 
-    # A model is stable for the same observed tree; timestamps are intentionally absent.
     file_digests: list[tuple[str, str]] = []
     for name, path in sorted(rel_files.items()):
         try:
