@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Tests for the read-only GitHub REST adapter."""
+
+import base64
+import unittest
+
+from scripts.governor_core import EvidenceStatus
+from scripts.governor_github_adapter import GitHubReadOnlyAdapter
+
+
+SHA = "a" * 40
+
+
+def workflow_payload(text):
+    return {
+        "type": "file",
+        "name": "ci.yml",
+        "path": ".github/workflows/ci.yml",
+        "encoding": "base64",
+        "content": base64.b64encode(text.encode()).decode(),
+    }
+
+
+class FakeGitHub:
+    def __init__(self, *, ruleset_status=200, branch_protection_status=404,
+                 move_ref=False, workflows_status=200, rulesets=None):
+        self.ruleset_status = ruleset_status
+        self.branch_protection_status = branch_protection_status
+        self.move_ref = move_ref
+        self.workflows_status = workflows_status
+        self.rulesets = rulesets or []
+        self.ref_calls = 0
+
+    def get(self, path):
+        if path == "/repos/rtynbirf/demo":
+            return 200, {"default_branch": "main", "private": True, "archived": False}
+        if path.endswith("/git/ref/heads/main"):
+            self.ref_calls += 1
+            sha = SHA if not (self.move_ref and self.ref_calls > 1) else "b" * 40
+            return 200, {"object": {"sha": sha}}
+        if "/contents/.github/workflows?ref=" in path:
+            if self.workflows_status == 404:
+                return 404, {}
+            if self.workflows_status != 200:
+                return self.workflows_status, {}
+            return 200, [{
+                "type": "file", "name": "ci.yml",
+                "path": ".github/workflows/ci.yml",
+            }]
+        if path.startswith("/repos/rtynbirf/demo/contents/.github/workflows/"):
+            return 200, workflow_payload(
+                "name: ci\npermissions:\n  contents: read\njobs:\n"
+                "  test:\n    steps:\n      - uses: actions/checkout@v4\n"
+                "      - uses: example/action@1234567890123456789012345678901234567890\n"
+                "on:\n  pull_request_target:\n"
+            )
+        if path.endswith("/branches/main/protection"):
+            return self.branch_protection_status, {}
+        if path == "/repos/rtynbirf/demo/rulesets":
+            return self.ruleset_status, self.rulesets if self.ruleset_status == 200 else {}
+        if path.startswith("/repos/rtynbirf/demo/rulesets/"):
+            if self.ruleset_status != 200:
+                return self.ruleset_status, {}
+            return 200, {
+                "target": "branch",
+                "enforcement": "active",
+                "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+                "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+            }
+        raise AssertionError(f"unexpected API path: {path}")
+
+
+def by_key(items):
+    return {item.key: item for item in items}
+
+
+class GitHubAdapterTests(unittest.TestCase):
+    def test_complete_scan_emits_sha_pinned_observations(self):
+        fake = FakeGitHub(rulesets=[{"id": 7}])
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo(
+            "rtynbirf/demo", observed_at="2026-12-29T08:00:00Z"
+        ))
+        self.assertEqual(result["ref_stable"].value, True)
+        self.assertEqual(result["ref_stable"].status, EvidenceStatus.OBSERVED)
+        self.assertEqual(result["workflow_count"].value, 1)
+        self.assertEqual(result["mutable_uses_count"].value, 1)
+        self.assertEqual(result["workflow_permissions_missing_count"].value, 0)
+        self.assertEqual(result["pull_request_target_count"].value, 1)
+        self.assertEqual(result["branch_protection_enabled"].value, False)
+        self.assertEqual(result["ruleset_deletion_guard"].value, True)
+        self.assertEqual(result["ruleset_non_fast_forward_guard"].value, True)
+        self.assertEqual(result["mutable_uses_count"].commit_sha, SHA)
+
+    def test_missing_workflows_directory_is_observed_empty(self):
+        fake = FakeGitHub(workflows_status=404)
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["workflow_count"].value, 0)
+        self.assertEqual(result["mutable_uses_count"].value, 0)
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.OBSERVED)
+
+    def test_forbidden_ruleset_scan_is_unknown_not_unprotected(self):
+        fake = FakeGitHub(ruleset_status=403)
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.UNKNOWN)
+        self.assertIsNone(result["ruleset_deletion_guard"].value)
+
+    def test_moving_branch_ref_invalidates_branch_bound_evidence(self):
+        fake = FakeGitHub(move_ref=True)
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["ref_stable"].value, False)
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(result["mutable_uses_count"].status, EvidenceStatus.UNKNOWN)
+        self.assertIsNone(result["mutable_uses_count"].commit_sha)
+
+    def test_branch_protection_forbidden_is_unknown(self):
+        fake = FakeGitHub(branch_protection_status=403)
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["branch_protection_enabled"].status, EvidenceStatus.UNKNOWN)
+
+    def test_owner_mismatch_is_rejected(self):
+        with self.assertRaises(ValueError):
+            GitHubReadOnlyAdapter(FakeGitHub().get).collect_repo("someone-else/demo")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
