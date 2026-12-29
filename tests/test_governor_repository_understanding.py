@@ -91,6 +91,26 @@ class RepositoryUnderstandingTests(unittest.TestCase):
         self.assertIn(("Worker.run", "build"), calls)
         self.assertIn(("build", "normalize"), calls)
 
+    def test_resolves_unambiguous_local_calls_and_preserves_dynamic_unknowns(self):
+        (self.root / "engine.py").write_text(
+            "def normalize(value):\\n"
+            "    return value\\n"
+            "def build(value):\\n"
+            "    return normalize(value)\\n"
+            "def invoke(target):\\n"
+            "    return target()\\n",
+            encoding="utf-8",
+        )
+        model = understand_repository(self.root)
+        self.assertIn(
+            ("engine.py", "build", "normalize", "engine.py", "normalize", 4),
+            model.python_resolved_calls,
+        )
+        self.assertIn(
+            ("engine.py", "invoke", "target", 6, "no_local_definition"),
+            model.python_unresolved_calls,
+        )
+
     def test_call_inventory_is_explicitly_syntactic_not_claimed_as_resolution(self):
         (self.root / "dynamic.py").write_text(
             "def invoke(target):\n"
