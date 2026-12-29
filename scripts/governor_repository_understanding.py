@@ -53,6 +53,8 @@ class RepositoryModel:
     imports: dict[str, tuple[str, ...]]
     python_symbols: tuple[tuple[str, str, str, int], ...]
     python_calls: tuple[tuple[str, str, str, int], ...]
+    python_resolved_calls: tuple[tuple[str, str, str, str, str, int], ...]
+    python_unresolved_calls: tuple[tuple[str, str, str, int, str], ...]
     dependency_names: tuple[str, ...]
     findings: tuple[Finding, ...]
     errors: tuple[str, ...]
@@ -160,6 +162,56 @@ def _extract_python_structure(tree: ast.AST, path: str) -> tuple[list[tuple[str,
 
     Visitor().visit(tree)
     return symbols, calls
+
+
+
+def _resolve_python_calls(
+    symbols: list[tuple[str, str, str, int]],
+    calls: list[tuple[str, str, str, int]],
+) -> tuple[
+    list[tuple[str, str, str, str, str, int]],
+    list[tuple[str, str, str, int, str]],
+]:
+    """Resolve only unambiguous lexical calls; preserve every other call as unknown.
+
+    This deliberately does not claim runtime resolution across imports,
+    monkey-patching, descriptors, decorators, reflection, or dynamic dispatch.
+    """
+    by_file_and_name: dict[tuple[str, str], list[tuple[str, str, str, int]]] = {}
+    by_file_and_qualified: dict[tuple[str, str], tuple[str, str, str, int]] = {}
+    for symbol in symbols:
+        path, kind, qualified, line = symbol
+        short_name = qualified.rsplit(".", 1)[-1]
+        by_file_and_name.setdefault((path, short_name), []).append(symbol)
+        by_file_and_qualified[(path, qualified)] = symbol
+
+    resolved: list[tuple[str, str, str, str, str, int]] = []
+    unresolved: list[tuple[str, str, str, int, str]] = []
+    for path, caller, callee, line in calls:
+        target = None
+        reason = "dynamic_or_external_target"
+
+        if callee.isidentifier():
+            candidates = by_file_and_name.get((path, callee), [])
+            if len(candidates) == 1:
+                target = candidates[0]
+            elif len(candidates) > 1:
+                reason = "ambiguous_local_definition"
+            else:
+                reason = "no_local_definition"
+        elif callee.startswith(("self.", "cls.")) and caller:
+            class_name = caller.split(".", 1)[0]
+            method_name = callee.split(".", 1)[1]
+            target = by_file_and_qualified.get((path, f"{class_name}.{method_name}"))
+            reason = "receiver_method_not_resolved" if target is None else ""
+
+        if target is None:
+            unresolved.append((path, caller, callee, line, reason))
+        else:
+            target_path, _kind, target_symbol, _definition_line = target
+            resolved.append((path, caller, callee, target_path, target_symbol, line))
+
+    return sorted(resolved), sorted(unresolved)
 
 
 def understand_repository(root: Path) -> RepositoryModel:
@@ -300,6 +352,8 @@ def understand_repository(root: Path) -> RepositoryModel:
         except OSError as exc:
             errors.append(f"{name}: read failed: {type(exc).__name__}: {exc}")
 
+    python_resolved_calls, python_unresolved_calls = _resolve_python_calls(python_symbols, python_calls)
+
     model_payload = {
         "files": file_digests,
         "python_files": python_paths,
@@ -308,6 +362,8 @@ def understand_repository(root: Path) -> RepositoryModel:
         "imports": {key: list(value) for key, value in sorted(import_graph.items())},
         "python_symbols": sorted(python_symbols),
         "python_calls": sorted(python_calls),
+        "python_resolved_calls": python_resolved_calls,
+        "python_unresolved_calls": python_unresolved_calls,
         "dependencies": dependencies,
         "findings": [asdict(item) for item in sorted(findings, key=lambda x: x.finding_id)],
         "errors": sorted(errors),
@@ -319,7 +375,8 @@ def understand_repository(root: Path) -> RepositoryModel:
     return RepositoryModel(
         str(root), status, len(files), tuple(python_paths), tuple(test_paths),
         tuple(packages), import_graph, tuple(sorted(python_symbols)),
-        tuple(sorted(python_calls)), tuple(dependencies),
+        tuple(sorted(python_calls)), tuple(python_resolved_calls),
+        tuple(python_unresolved_calls), tuple(dependencies),
         tuple(sorted(findings, key=lambda x: (x.severity, x.kind, x.subject))),
         tuple(sorted(errors)), model_hash,
     )
