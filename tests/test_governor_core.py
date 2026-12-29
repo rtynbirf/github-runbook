@@ -106,7 +106,10 @@ class GovernorCoreTests(unittest.TestCase):
     def test_self_verification_fails(self):
         receipt = VerificationReceipt(
             action_id="a1", executor_source="github_write_api",
-            verifier_source="github_write_api", verification_status=EvidenceStatus.OBSERVED,
+            verifier_source="github_write_api", executor_principal="autopilot",
+            verifier_principal="autopilot", executor_implementation="writer-v1",
+            verifier_implementation="writer-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
             verification_evidence_id="ev-2", observed_after="read", expected_after="read",
         )
         self.assertFalse(verify_receipt(receipt)[0])
@@ -114,16 +117,44 @@ class GovernorCoreTests(unittest.TestCase):
     def test_independent_verification_requires_evidence(self):
         receipt = VerificationReceipt(
             action_id="a1", executor_source="github_write_api",
-            verifier_source="github_contents_api", verification_status=EvidenceStatus.OBSERVED,
+            verifier_source="github_contents_api", executor_principal="autopilot",
+            verifier_principal="readonly-auditor", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
             verification_evidence_id="ev-2", observed_after="read", expected_after="read",
             artifact_change=True,
+        )
+        self.assertFalse(verify_receipt(receipt)[0])
+
+    def test_distinct_source_but_same_principal_is_not_independent(self):
+        receipt = VerificationReceipt(
+            action_id="a1", executor_source="github_write_api",
+            verifier_source="github_contents_api", executor_principal="same-agent",
+            verifier_principal="same-agent", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
+            verification_evidence_id="ev-2", observed_after="read", expected_after="read",
+        )
+        self.assertFalse(verify_receipt(receipt)[0])
+
+    def test_verifier_must_be_read_only(self):
+        receipt = VerificationReceipt(
+            action_id="a1", executor_source="github_write_api",
+            verifier_source="git_read_api", executor_principal="autopilot",
+            verifier_principal="auditor", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=False,
+            verification_status=EvidenceStatus.OBSERVED,
+            verification_evidence_id="ev-2", observed_after="read", expected_after="read",
         )
         self.assertFalse(verify_receipt(receipt)[0])
 
     def test_valid_independent_verification(self):
         receipt = VerificationReceipt(
             action_id="a1", executor_source="github_write_api",
-            verifier_source="github_contents_api", verification_status=EvidenceStatus.OBSERVED,
+            verifier_source="github_contents_api", executor_principal="autopilot",
+            verifier_principal="readonly-auditor", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
             verification_evidence_id="ev-2", observed_after="read", expected_after="read",
             artifact_change=True, after_sha="b" * 40,
         )
@@ -142,8 +173,12 @@ class GovernorCoreTests(unittest.TestCase):
         self.assertEqual(fsm.state, State.WAITING_APPROVAL)
         with self.assertRaises(InvalidTransition):
             fsm.advance("authorization_verified", authority="owner")
+        with self.assertRaises(InvalidTransition):
+            fsm.advance("authorization_verified", authority="owner",
+                        authorization_evidence_id="attestation:123")
         fsm.advance("authorization_verified", authority="owner",
-                    authorization_evidence_id="attestation:123")
+                    authorization_evidence_id="attestation:123",
+                    verified_by="trusted-authorization-adapter", scope="repo:rtynbirf/demo")
         self.assertEqual(fsm.state, State.EXECUTE)
 
     def test_fsm_ledger_is_append_only(self):
