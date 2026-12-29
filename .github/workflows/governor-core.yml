@@ -1,0 +1,27 @@
+name: governor-core
+
+on:
+  pull_request:
+    paths:
+      - "scripts/governor_core.py"
+      - "tests/test_governor_core.py"
+      - ".github/workflows/governor-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: governor-core-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deterministic-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compile
+        run: python3 -m py_compile scripts/governor_core.py tests/test_governor_core.py
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -p 'test_governor_core.py' -v
