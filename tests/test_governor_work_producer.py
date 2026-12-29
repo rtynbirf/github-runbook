@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.governor_work_producer import execute_order, WorkOrder, (
+from scripts.governor_work_producer import (
     ProductionError, WorkOrder, execute_order, load_orders, run_production, safe_target,
 )
 
