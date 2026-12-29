@@ -145,17 +145,60 @@ class GovernorCoreTests(unittest.TestCase):
         decision = decide(n, f, allowed_controlled_actions=frozenset({"isolated_pr_change"}))
         self.assertEqual(decision.action_class, ActionClass.BLOCKED)
 
+    def _fsm_at_plan(self):
+        fsm = GovernorFSM()
+        for event in ("start", "inventory_complete", "facts_complete", "classified",
+                      "evaluated", "decided"):
+            fsm.advance(event)
+        self.assertEqual(fsm.state, State.PLAN)
+        return fsm
+
     def test_no_personal_approval_state_or_owner_authority(self):
         self.assertFalse(hasattr(State, "WAITING_APPROVAL"))
         self.assertFalse(hasattr(Authority, "OWNER"))
         self.assertFalse(hasattr(ActionClass, "OWNER"))
-        fsm = GovernorFSM()
-        for event in ("start", "inventory_complete", "facts_complete", "classified",
-                      "evaluated", "decided", "controlled_eligible"):
-            fsm.advance(event)
+        fsm = self._fsm_at_plan()
+        with self.assertRaises(InvalidTransition):
+            fsm.advance("controlled_eligible")
+        with self.assertRaises(InvalidTransition):
+            fsm.advance("auto_authorized")
+        finding = evaluate_norm(norm(), "rtynbirf/example", [evidence()], now=NOW)
+        decision = fsm.authorize_execution(
+            norm(), finding,
+            allowed_controlled_actions=frozenset({"set_workflow_permissions"}),
+        )
+        self.assertEqual(decision.action_class, ActionClass.CONTROLLED)
         self.assertEqual(fsm.state, State.EXECUTE)
         with self.assertRaises(InvalidTransition):
             fsm.advance("authorization_verified")
+
+    def test_unknown_policy_result_blocks_fsm_execution(self):
+        fsm = self._fsm_at_plan()
+        n = norm(authority=Authority.AUTO)
+        finding = evaluate_norm(n, "rtynbirf/example", [], now=NOW)
+        decision = fsm.authorize_execution(
+            n, finding,
+            allowed_auto_actions=frozenset({"set_workflow_permissions"}),
+        )
+        self.assertEqual(decision.action_class, ActionClass.BLOCKED)
+        self.assertEqual(fsm.state, State.BLOCKED)
+
+    def test_fsm_policy_decision_is_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ledger" / "events.jsonl"
+            fsm = GovernorFSM(path, run_id="policy-run")
+            for event in ("start", "inventory_complete", "facts_complete", "classified",
+                          "evaluated", "decided"):
+                fsm.advance(event)
+            n = norm()
+            finding = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
+            fsm.authorize_execution(
+                n, finding,
+                allowed_controlled_actions=frozenset({"set_workflow_permissions"}),
+            )
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(rows[-1]["event"], "controlled_eligible")
+            self.assertEqual(rows[-1]["evidence"]["policy_decision"]["action_class"], "CONTROLLED")
 
     def test_self_verification_fails(self):
         receipt = VerificationReceipt(
