@@ -25,6 +25,13 @@ class RepositoryUnderstandingTests(unittest.TestCase):
         self.assertIn("requests", model.dependency_names)
         self.assertTrue(any(f.kind == "test_files_not_observed" for f in model.findings))
 
+    def test_missing_repository_root_is_incomplete(self):
+        missing = self.root / "does-not-exist"
+        model = understand_repository(missing)
+        self.assertEqual(model.scan_status, "INCOMPLETE")
+        self.assertTrue(model.errors)
+        self.assertEqual(model.file_count, 0)
+
     def test_detects_syntax_errors_and_marks_scan_incomplete(self):
         (self.root / "broken.py").write_text("def broken(:\n", encoding="utf-8")
         model = understand_repository(self.root)
