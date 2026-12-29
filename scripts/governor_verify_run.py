@@ -56,18 +56,36 @@ def verify(directory: Path) -> tuple[bool, list[str]]:
             if isinstance(sha, str) and len(sha) == 40:
                 evidence_shas.setdefault(subject, set()).add(sha)
 
+    inventory_name_set = set(inventory_names)
+    for subject in sorted(set(evidence_counts) - inventory_name_set):
+        errors.append(f"evidence subject is outside inventory: {subject}")
+
     for row in manifest_rows:
         name = row.get("full_name")
+        if not isinstance(name, str) or name not in inventory_name_set:
+            errors.append(f"invalid manifest repository identity: {name!r}")
+            continue
         shas = evidence_shas.get(name, set())
         if row.get("evidence_records") != evidence_counts.get(name, 0):
             errors.append(f"evidence count mismatch: {name}")
         if len(shas) > 1:
             errors.append(f"conflicting evidence SHAs: {name}")
+        if any(not isinstance(sha, str) or len(sha) != 40
+               or any(ch not in "0123456789abcdefABCDEF" for ch in sha)
+               for sha in shas):
+            errors.append(f"malformed evidence SHA: {name}")
         recorded = row.get("commit_sha")
+        if recorded and (not isinstance(recorded, str) or len(recorded) != 40
+                         or any(ch not in "0123456789abcdefABCDEF" for ch in recorded)):
+            errors.append(f"malformed manifest SHA: {name}")
         if recorded and shas != {recorded}:
             errors.append(f"manifest SHA mismatch: {name}")
         if row.get("status") == "OBSERVED" and not recorded:
             errors.append(f"OBSERVED repository has no SHA: {name}")
+        if row.get("status") == "UNKNOWN" and recorded:
+            errors.append(f"UNKNOWN repository unexpectedly has SHA: {name}")
+        if row.get("status") not in ("OBSERVED", "UNKNOWN"):
+            errors.append(f"invalid repository status: {name}")
 
     expected_count = len(inventory_names)
     if manifest.get("repository_count") != expected_count:
