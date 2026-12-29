@@ -55,6 +55,9 @@ class RepositoryModel:
     python_calls: tuple[tuple[str, str, str, int], ...]
     python_resolved_calls: tuple[tuple[str, str, str, str, str, int], ...]
     python_unresolved_calls: tuple[tuple[str, str, str, int, str], ...]
+    python_imports: tuple[tuple[str, str, str, str, str, int, int], ...]
+    python_resolved_imports: tuple[tuple[str, str, str, str, str, int], ...]
+    python_unresolved_imports: tuple[tuple[str, str, str, str, int, str], ...]
     dependency_names: tuple[str, ...]
     findings: tuple[Finding, ...]
     errors: tuple[str, ...]
@@ -214,6 +217,42 @@ def _resolve_python_calls(
     return sorted(resolved), sorted(unresolved)
 
 
+def _resolve_python_imports(imports, python_paths, symbols):
+    """Resolve repository-local imports; leave external/ambiguous targets unknown."""
+    module_to_path = {}
+    for path in python_paths:
+        pure = Path(path)
+        module = ".".join(pure.parent.parts) if pure.name == "__init__.py" else ".".join(pure.with_suffix("").parts)
+        module_to_path[module] = path
+    symbols_by_module = {}
+    for path, _kind, qualified, _line in symbols:
+        pure = Path(path)
+        module = ".".join(pure.parent.parts) if pure.name == "__init__.py" else ".".join(pure.with_suffix("").parts)
+        symbols_by_module.setdefault(module, set()).add(qualified.split(".", 1)[0])
+    resolved, unresolved = [], []
+    for source, kind, module, imported_name, local_name, level, line in imports:
+        base = module
+        if level:
+            parts = list(Path(source).parent.parts)
+            if level > 1:
+                parts = parts[:-(level - 1)] if level - 1 <= len(parts) else []
+            base = ".".join([*parts, *([module] if module else [])])
+        target_module, target_path = base, module_to_path.get(base)
+        if kind == "from" and imported_name:
+            submodule = ".".join(part for part in (base, imported_name) if part)
+            if submodule in module_to_path:
+                target_module, target_path = submodule, module_to_path[submodule]
+            elif target_path and imported_name in symbols_by_module.get(base, set()):
+                pass
+            else:
+                target_path = None
+        if target_path:
+            resolved.append((source, target_path, target_module, imported_name, local_name, line))
+        else:
+            unresolved.append((source, kind, base, imported_name, line, "external_or_unresolved"))
+    return sorted(resolved), sorted(unresolved)
+
+
 def understand_repository(root: Path) -> RepositoryModel:
     root = root.resolve()
     errors: list[str] = []
@@ -293,6 +332,7 @@ def understand_repository(root: Path) -> RepositoryModel:
     import_graph: dict[str, tuple[str, ...]] = {}
     python_symbols: list[tuple[str, str, str, int]] = []
     python_calls: list[tuple[str, str, str, int]] = []
+    python_imports = []
     for rel in python_paths:
         path = rel_files[rel]
         try:
@@ -313,8 +353,13 @@ def understand_repository(root: Path) -> RepositoryModel:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".", 1)[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".", 1)[0])
+                for alias in node.names:
+                    python_imports.append((rel, "import", alias.name, "", alias.asname or alias.name.split(".", 1)[0], 0, node.lineno))
+            elif isinstance(node, ast.ImportFrom):
+                if node.module:
+                    imported.add(node.module.split(".", 1)[0])
+                for alias in node.names:
+                    python_imports.append((rel, "from", node.module or "", alias.name, alias.asname or alias.name, node.level, node.lineno))
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
                 add("dynamic_code_execution", "MEDIUM", "HIGH", rel, [rel],
                     f"Use of {node.func.id}() was observed at line {node.lineno}.",
@@ -353,6 +398,7 @@ def understand_repository(root: Path) -> RepositoryModel:
             errors.append(f"{name}: read failed: {type(exc).__name__}: {exc}")
 
     python_resolved_calls, python_unresolved_calls = _resolve_python_calls(python_symbols, python_calls)
+    python_resolved_imports, python_unresolved_imports = _resolve_python_imports(python_imports, python_paths, python_symbols)
 
     model_payload = {
         "files": file_digests,
@@ -364,6 +410,9 @@ def understand_repository(root: Path) -> RepositoryModel:
         "python_calls": sorted(python_calls),
         "python_resolved_calls": python_resolved_calls,
         "python_unresolved_calls": python_unresolved_calls,
+        "python_imports": sorted(python_imports),
+        "python_resolved_imports": python_resolved_imports,
+        "python_unresolved_imports": python_unresolved_imports,
         "dependencies": dependencies,
         "findings": [asdict(item) for item in sorted(findings, key=lambda x: x.finding_id)],
         "errors": sorted(errors),
@@ -376,7 +425,8 @@ def understand_repository(root: Path) -> RepositoryModel:
         str(root), status, len(files), tuple(python_paths), tuple(test_paths),
         tuple(packages), import_graph, tuple(sorted(python_symbols)),
         tuple(sorted(python_calls)), tuple(python_resolved_calls),
-        tuple(python_unresolved_calls), tuple(dependencies),
+        tuple(python_unresolved_calls), tuple(sorted(python_imports)),
+        tuple(python_resolved_imports), tuple(python_unresolved_imports), tuple(dependencies),
         tuple(sorted(findings, key=lambda x: (x.severity, x.kind, x.subject))),
         tuple(sorted(errors)), model_hash,
     )
