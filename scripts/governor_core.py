@@ -477,15 +477,22 @@ def evaluate_and_decide(
                 )
                 for norm, _ in members
             }
+            has_unknown = any(
+                finding.status is FindingStatus.UNKNOWN for _, finding in members
+            )
             if len(execution_contracts) > 1:
+                unknown_prefix = (
+                    "UNKNOWN evidence/applicability and " if has_unknown else ""
+                )
                 group_block_reasons[fact_key] = (
-                    "conflicting applicable norms specify different expected values "
+                    unknown_prefix
+                    + "conflicting applicable norms specify different expected values "
                     "or execution contracts; no implicit NormClass or input-order "
                     "precedence is permitted"
                 )
-            elif any(finding.status is FindingStatus.UNKNOWN for _, finding in members):
+            elif has_unknown:
                 group_block_reasons[fact_key] = (
-                    "an applicable norm has UNKNOWN evidence/applicability; "
+                    "UNKNOWN: an applicable norm has incomplete evidence/applicability; "
                     "the shared fact group is blocked"
                 )
 
