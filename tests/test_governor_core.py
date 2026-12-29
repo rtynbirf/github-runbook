@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the deterministic GENESIS GITHUB GOVERNOR core."""
 
+import itertools
 import json
 import tempfile
 import unittest
@@ -269,6 +270,34 @@ class GovernorCoreTests(unittest.TestCase):
                             for _, decision in results))
         self.assertTrue(all("execution contracts" in decision.reason
                             for _, decision in results))
+
+    def test_evaluate_and_decide_is_permutation_invariant(self):
+        norms = (
+            norm(norm_id="N-1", expected="write"),
+            norm(norm_id="N-2", expected="read"),
+            norm(norm_id="N-3", expected="write", scope="rtynbirf/other"),
+        )
+
+        def normalized_results(ordered_norms):
+            results = evaluate_and_decide(
+                ordered_norms, ["rtynbirf/example"], [evidence(value="write")],
+                allowed_controlled_actions=frozenset({"set_workflow_permissions"}),
+                now=NOW,
+            )
+            return {
+                decision.norm_id: (
+                    finding.status.value,
+                    decision.action_class.value,
+                    decision.reason,
+                    tuple(finding.evidence_ids),
+                )
+                for finding, decision in results
+            }
+
+        expected = normalized_results(norms)
+        for permutation in itertools.permutations(norms):
+            with self.subTest(order=tuple(item.norm_id for item in permutation)):
+                self.assertEqual(normalized_results(permutation), expected)
 
     def test_self_verification_fails(self):
         receipt = VerificationReceipt(
