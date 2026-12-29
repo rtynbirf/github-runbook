@@ -51,7 +51,7 @@ finding, not a claim that those defects caused the earlier manual disable.
 account through paginated authenticated GET requests, then captures SHA-aware repository
 evidence through `GitHubReadOnlyAdapter`. It writes inventory, JSONL evidence, and a
 summary. The scheduled/manual workflow has `contents: read` only and performs zero writes
-to repositories or settings. Missing API permissions remain UNKNOWN.
+to repositories or settings. Missing API permissions remain UNKNOWN. Ruleset enumeration is paginated; a failed page invalidates the corresponding guard findings. Ambiguous 404 responses for workflow contents or branch protection remain UNKNOWN rather than being interpreted as an empty workflow set or an unprotected branch.
 
 This stage intentionally does not apply generic baselines to every repository. It creates
 the factual substrate from which scoped, conditional norms can be evaluated.
