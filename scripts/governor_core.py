@@ -84,11 +84,6 @@ TRANSITIONS: dict[State, dict[str, State]] = {
         "no_action": State.LEARN,
         "blocked": State.BLOCKED,
     },
-    State.WAITING_APPROVAL: {
-        "authorization_verified": State.EXECUTE,
-        "authorization_rejected": State.LEARN,
-        "authorization_expired": State.BLOCKED,
-    },
     State.EXECUTE: {
         "execution_complete": State.VERIFY,
         "execution_failed": State.RECOVER,
