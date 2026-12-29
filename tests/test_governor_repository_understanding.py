@@ -93,12 +93,12 @@ class RepositoryUnderstandingTests(unittest.TestCase):
 
     def test_resolves_unambiguous_local_calls_and_preserves_dynamic_unknowns(self):
         (self.root / "engine.py").write_text(
-            "def normalize(value):\\n"
-            "    return value\\n"
-            "def build(value):\\n"
-            "    return normalize(value)\\n"
-            "def invoke(target):\\n"
-            "    return target()\\n",
+            "def normalize(value):\n"
+            "    return value\n"
+            "def build(value):\n"
+            "    return normalize(value)\n"
+            "def invoke(target):\n"
+            "    return target()\n",
             encoding="utf-8",
         )
         model = understand_repository(self.root)
