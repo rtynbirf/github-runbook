@@ -369,6 +369,42 @@ class GovernorFSM:
         self.sequence = 0
 
     def advance(self, event: str, **evidence: Any) -> State:
+        if event in ("auto_authorized", "controlled_eligible"):
+            raise InvalidTransition(
+                "execution transitions must be computed by authorize_execution()"
+            )
+        return self._advance(event, evidence)
+
+    def authorize_execution(
+        self,
+        norm: Norm,
+        finding: Finding,
+        *,
+        allowed_auto_actions: frozenset[str] = frozenset(),
+        allowed_controlled_actions: frozenset[str] = frozenset(),
+    ) -> Decision:
+        """Recompute policy at PLAN; only its result can enter EXECUTE."""
+        if self.state is not State.PLAN:
+            raise InvalidTransition(
+                f"execution can only be evaluated from PLAN, not {self.state.value}"
+            )
+        decision = decide(
+            norm,
+            finding,
+            allowed_auto_actions=allowed_auto_actions,
+            allowed_controlled_actions=allowed_controlled_actions,
+        )
+        event_by_action = {
+            ActionClass.AUTO: "auto_authorized",
+            ActionClass.CONTROLLED: "controlled_eligible",
+            ActionClass.NONE: "no_action",
+            ActionClass.BLOCKED: "blocked",
+        }
+        event = event_by_action[decision.action_class]
+        self._advance(event, {"policy_decision": asdict(decision)})
+        return decision
+
+    def _advance(self, event: str, evidence: dict[str, Any]) -> State:
         target = TRANSITIONS[self.state].get(event)
         if target is None:
             raise InvalidTransition(f"{self.state.value} does not accept {event!r}")
