@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Capture fleet inventory and repository evidence
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.GOVERNOR_READ_TOKEN }}
           GITHUB_OWNER: rtynbirf
           GOVERNOR_OUTPUT: artifacts/governor
         run: python -m scripts.governor_fleet_audit
