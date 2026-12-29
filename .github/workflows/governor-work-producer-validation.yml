@@ -5,7 +5,9 @@ on:
     paths:
       - "scripts/governor_work_producer.py"
       - "tests/test_governor_work_producer.py"
-      - "tests/test_governor_autonomous_discovery.py"\n      - "scripts/governor_repository_understanding.py"\n      - "tests/test_governor_repository_understanding.py"
+      - "tests/test_governor_autonomous_discovery.py"
+      - "scripts/governor_repository_understanding.py"
+      - "tests/test_governor_repository_understanding.py"
       - ".github/workflows/governor-work-producer-validation.yml"
   workflow_dispatch:
 
@@ -25,3 +27,5 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_governor_work_producer.py' -v
       - name: Run autonomous discovery tests
         run: python -m unittest discover -s tests -p 'test_governor_autonomous_discovery.py' -v
+      - name: Run repository understanding tests
+        run: python -m unittest discover -s tests -p 'test_governor_repository_understanding.py' -v
