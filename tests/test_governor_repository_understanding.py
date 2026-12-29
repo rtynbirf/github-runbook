@@ -139,5 +139,48 @@ class RepositoryUnderstandingTests(unittest.TestCase):
         self.assertEqual(model.scan_status, "COMPLETE")
 
 
+    def test_resolves_cross_file_python_imports(self):
+        (self.root / "pkg").mkdir()
+        (self.root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (self.root / "pkg" / "helpers.py").write_text(
+            "def normalize(value):\\n    return value\\n", encoding="utf-8"
+        )
+        (self.root / "app.py").write_text(
+            "from pkg.helpers import normalize as clean\\n"
+            "import pkg.helpers\\n",
+            encoding="utf-8",
+        )
+        model = understand_repository(self.root)
+        resolved = set(model.python_resolved_imports)
+        self.assertIn(
+            ("app.py", "pkg/helpers.py", "pkg.helpers", "normalize", "clean", 1),
+            resolved,
+        )
+        self.assertIn(
+            ("app.py", "pkg/helpers.py", "pkg.helpers", "", "pkg", 2),
+            resolved,
+        )
+
+    def test_resolves_relative_import_and_keeps_external_import_unknown(self):
+        (self.root / "pkg").mkdir()
+        (self.root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (self.root / "pkg" / "helpers.py").write_text(
+            "def normalize(value):\\n    return value\\n", encoding="utf-8"
+        )
+        (self.root / "pkg" / "service.py").write_text(
+            "from .helpers import normalize\\nimport requests\\n",
+            encoding="utf-8",
+        )
+        model = understand_repository(self.root)
+        self.assertIn(
+            ("pkg/service.py", "pkg/helpers.py", "pkg.helpers", "normalize", "normalize", 1),
+            set(model.python_resolved_imports),
+        )
+        self.assertIn(
+            ("pkg/service.py", "import", "requests", "", 2, "external_or_unresolved"),
+            set(model.python_unresolved_imports),
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
