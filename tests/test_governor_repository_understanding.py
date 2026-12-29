@@ -38,6 +38,17 @@ class RepositoryUnderstandingTests(unittest.TestCase):
         self.assertEqual(model.scan_status, "INCOMPLETE")
         self.assertTrue(any(f.kind == "python_source_unparseable" for f in model.findings))
 
+    def test_malformed_pyproject_marks_understanding_incomplete(self):
+        (self.root / "pyproject.toml").write_text(
+            '[project\nname = "broken"\n', encoding="utf-8"
+        )
+        model = understand_repository(self.root)
+        self.assertEqual(model.scan_status, "INCOMPLETE")
+        self.assertTrue(any(
+            f.kind == "project_metadata_unreadable" for f in model.findings
+        ))
+        self.assertTrue(any("pyproject.toml" in error for error in model.errors))
+
     def test_detects_todo_and_dynamic_execution(self):
         (self.root / "module.py").write_text(
             "# TODO: finish this\neval('1 + 1')\n", encoding="utf-8"
