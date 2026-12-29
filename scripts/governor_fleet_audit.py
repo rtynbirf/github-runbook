@@ -159,7 +159,7 @@ def main() -> int:
     # Portable run manifest: independent of GitHub Actions run metadata.
     import hashlib
     evidence_bytes = evidence_path.read_bytes()
-    repository_shas: dict[str, str] = {}
+    repository_sha_sets: dict[str, set[str]] = {}
     repository_evidence_counts: dict[str, int] = {}
     with evidence_path.open("r", encoding="utf-8") as stream:
         for line in stream:
@@ -170,9 +170,12 @@ def main() -> int:
             repository_evidence_counts[subject] = repository_evidence_counts.get(subject, 0) + 1
             sha = record.get("commit_sha")
             if isinstance(sha, str) and len(sha) == 40:
-                previous = repository_shas.setdefault(subject, sha)
-                if previous != sha:
-                    repository_shas.pop(subject, None)
+                repository_sha_sets.setdefault(subject, set()).add(sha)
+    repository_shas = {
+        subject: next(iter(shas))
+        for subject, shas in repository_sha_sets.items()
+        if len(shas) == 1
+    }
     manifest = {
         "schema": "genesis-governor-run-manifest/v1",
         "run_id": os.environ.get("GOVERNOR_RUN_ID", "local-" + observed_at),
