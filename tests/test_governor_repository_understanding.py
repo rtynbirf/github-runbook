@@ -51,7 +51,7 @@ class RepositoryUnderstandingTests(unittest.TestCase):
 
     def test_non_python_source_prevents_false_complete_understanding(self):
         (self.root / "app.ts").write_text(
-            "export const answer: number = 42;\\n", encoding="utf-8"
+            "export const answer: number = 42;\n", encoding="utf-8"
         )
         model = understand_repository(self.root)
         self.assertEqual(model.scan_status, "INCOMPLETE")
@@ -73,11 +73,11 @@ class RepositoryUnderstandingTests(unittest.TestCase):
 
     def test_extracts_function_class_and_syntactic_call_edges(self):
         (self.root / "engine.py").write_text(
-            "class Worker:\\n"
-            "    def run(self):\\n"
-            "        return build(self.value)\\n"
-            "def build(value):\\n"
-            "    return normalize(value)\\n",
+            "class Worker:\n"
+            "    def run(self):\n"
+            "        return build(self.value)\n"
+            "def build(value):\n"
+            "    return normalize(value)\n",
             encoding="utf-8",
         )
         model = understand_repository(self.root)
@@ -93,8 +93,8 @@ class RepositoryUnderstandingTests(unittest.TestCase):
 
     def test_call_inventory_is_explicitly_syntactic_not_claimed_as_resolution(self):
         (self.root / "dynamic.py").write_text(
-            "def invoke(target):\\n"
-            "    return target()\\n",
+            "def invoke(target):\n"
+            "    return target()\n",
             encoding="utf-8",
         )
         model = understand_repository(self.root)
