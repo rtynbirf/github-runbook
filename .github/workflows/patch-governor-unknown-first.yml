@@ -1,0 +1,90 @@
+name: patch-governor-unknown-first
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - ".github/workflows/patch-governor-unknown-first.yml"
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: governor/independent-runner-manifest-v1
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prefer UNKNOWN block reason over contract conflict
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          p = Path("scripts/governor_core.py")
+          t = p.read_text()
+          old = '''        group_block_reasons: dict[str, str] = {}
+        for fact_key, members in groups.items():
+            execution_contracts = {
+                (
+                    json.dumps(norm.expected, sort_keys=True, default=str),
+                    norm.authority.value,
+                    norm.action_kind,
+                    norm.rollback,
+                    norm.verifier_key,
+                )
+                for norm, _ in members
+            }
+            if len(execution_contracts) > 1:
+                group_block_reasons[fact_key] = (
+                    "conflicting applicable norms specify different expected values "
+                    "or execution contracts; no implicit NormClass or input-order "
+                    "precedence is permitted"
+                )
+            elif any(finding.status is FindingStatus.UNKNOWN for _, finding in members):
+                group_block_reasons[fact_key] = (
+                    "an applicable norm has UNKNOWN evidence/applicability; "
+                    "the shared fact group is blocked"
+                )'''
+          new = '''        group_block_reasons: dict[str, str] = {}
+        for fact_key, members in groups.items():
+            # UNKNOWN applicability/evidence blocks the group first.
+            # Contract conflicts are only meaningful among fully resolved norms.
+            if any(finding.status is FindingStatus.UNKNOWN for _, finding in members):
+                group_block_reasons[fact_key] = (
+                    "an applicable norm has UNKNOWN evidence/applicability; "
+                    "the shared fact group is blocked"
+                )
+                continue
+            execution_contracts = {
+                (
+                    json.dumps(norm.expected, sort_keys=True, default=str),
+                    norm.authority.value,
+                    norm.action_kind,
+                    norm.rollback,
+                    norm.verifier_key,
+                )
+                for norm, _ in members
+            }
+            if len(execution_contracts) > 1:
+                group_block_reasons[fact_key] = (
+                    "conflicting applicable norms specify different expected values "
+                    "or execution contracts; no implicit NormClass or input-order "
+                    "precedence is permitted"
+                )'''
+          if old not in t:
+              if "an applicable norm has UNKNOWN evidence/applicability" in t and t.find("UNKNOWN evidence") < t.find("conflicting applicable norms"):
+                  print("already patched")
+              else:
+                  raise SystemExit("pattern not found")
+          else:
+              p.write_text(t.replace(old, new))
+              print("patched", p.stat().st_size)
+          compile(p.read_text(), "governor_core.py", "exec")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "Полимат-Универсум"
+          git config user.email "119601232+rtynbirf@users.noreply.github.com"
+          git add scripts/governor_core.py
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "fix: UNKNOWN fact-group block precedes execution-contract conflict"
+          git push origin HEAD:governor/independent-runner-manifest-v1
