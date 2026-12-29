@@ -23,3 +23,5 @@ jobs:
           python-version: "3.12"
       - name: Run production engine tests
         run: python -m unittest discover -s tests -p 'test_governor_work_producer.py' -v
+      - name: Run autonomous discovery tests
+        run: python -m unittest discover -s tests -p 'test_governor_autonomous_discovery.py' -v
