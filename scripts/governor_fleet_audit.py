@@ -203,7 +203,7 @@ def main() -> int:
     }
     manifest_path = OUT / "run-manifest.json"
     manifest_path.write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     print(json.dumps({"manifest": str(manifest_path), "complete": manifest["complete"]}, indent=2))
     print(json.dumps(summary, indent=2, sort_keys=True))
