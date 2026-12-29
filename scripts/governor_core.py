@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -141,6 +142,7 @@ class Norm:
     fact_key: str
     expected: Any
     scope: str = "*"
+    conditions: tuple[tuple[str, Any], ...] = ()
     max_age_seconds: int | None = 86400
     requires_sha: bool = False
     action_kind: str | None = None
@@ -208,10 +210,53 @@ def evaluate_norm(
     now: datetime | None = None,
 ) -> Finding:
     """Evaluate one norm without converting absence or uncertainty into PASS."""
+    evidence_items = tuple(evidence)
+    if norm.scope != "*" and norm.scope != subject:
+        return Finding(norm.norm_id, subject, FindingStatus.NOT_APPLICABLE,
+                       expected=norm.expected, reason="norm scope does not include subject")
+
+    clock = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    condition_ids: list[str] = []
+    for condition_key, condition_expected in norm.conditions:
+        condition_items = [
+            item for item in evidence_items
+            if item.subject == subject and item.key == condition_key
+        ]
+        if not condition_items:
+            return Finding(norm.norm_id, subject, FindingStatus.UNKNOWN,
+                           expected=norm.expected,
+                           reason=f"missing applicability evidence: {condition_key}")
+        condition_values = {
+            json.dumps(item.value, sort_keys=True, default=str)
+            for item in condition_items
+        }
+        if len(condition_values) > 1:
+            return Finding(norm.norm_id, subject, FindingStatus.UNKNOWN,
+                           evidence_ids=tuple(item.evidence_id for item in condition_items),
+                           expected=norm.expected,
+                           reason=f"conflicting applicability evidence: {condition_key}")
+        for item in condition_items:
+            if item.status is not EvidenceStatus.OBSERVED:
+                return Finding(norm.norm_id, subject, FindingStatus.UNKNOWN,
+                               evidence_ids=tuple(x.evidence_id for x in condition_items),
+                               expected=norm.expected,
+                               reason=f"applicability evidence is {item.status.value}")
+            if norm.max_age_seconds is not None:
+                age = clock - _parse_time(item.observed_at)
+                if age < timedelta(seconds=0) or age > timedelta(seconds=norm.max_age_seconds):
+                    return Finding(norm.norm_id, subject, FindingStatus.UNKNOWN,
+                                   evidence_ids=tuple(x.evidence_id for x in condition_items),
+                                   expected=norm.expected,
+                                   reason=f"stale applicability evidence: {condition_key}")
+        condition_ids.extend(item.evidence_id for item in condition_items)
+        if condition_items[0].value != condition_expected:
+            return Finding(norm.norm_id, subject, FindingStatus.NOT_APPLICABLE,
+                           expected=norm.expected, evidence_ids=tuple(condition_ids),
+                           reason=f"applicability condition not met: {condition_key}")
+
     candidates = [
-        item for item in evidence
+        item for item in evidence_items
         if item.subject == subject and item.key == norm.fact_key
-        and (norm.scope == "*" or item.subject == norm.scope)
     ]
     if not candidates:
         return Finding(norm.norm_id, subject, FindingStatus.UNKNOWN,
@@ -224,7 +269,7 @@ def evaluate_norm(
                        expected=norm.expected, evidence_ids=ids,
                        reason="conflicting observations")
 
-    clock = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    ids = tuple(dict.fromkeys(condition_ids + list(ids)))
     for item in candidates:
         if item.status is not EvidenceStatus.OBSERVED:
             return Finding(norm.norm_id, subject, FindingStatus.UNKNOWN,
@@ -319,9 +364,15 @@ def verify_receipt(receipt: VerificationReceipt) -> tuple[bool, str]:
 class GovernorFSM:
     """Small deterministic controller. Authorization is supplied by a trusted adapter."""
 
-    def __init__(self, ledger_path: str | os.PathLike[str] | None = None) -> None:
+    def __init__(
+        self,
+        ledger_path: str | os.PathLike[str] | None = None,
+        *,
+        run_id: str | None = None,
+    ) -> None:
         self.state = State.IDLE
         self.ledger_path = Path(ledger_path) if ledger_path else None
+        self.run_id = run_id or uuid.uuid4().hex
         self.sequence = 0
 
     def advance(self, event: str, **evidence: Any) -> State:
@@ -338,7 +389,9 @@ class GovernorFSM:
         self.state = target
         self.sequence += 1
         self._record({
+            "run_id": self.run_id,
             "sequence": self.sequence,
+            "recorded_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "from": previous.value,
             "event": event,
             "to": target.value,

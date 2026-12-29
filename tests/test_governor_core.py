@@ -78,6 +78,40 @@ class GovernorCoreTests(unittest.TestCase):
         self.assertEqual(finding.status, FindingStatus.UNKNOWN)
         self.assertIn("conflicting", finding.reason)
 
+    def test_conditional_norm_mismatch_is_not_applicable(self):
+        n = norm(conditions=(("is_private", False),), norm_class=NormClass.CONDITIONAL)
+        facts = [evidence(), evidence(evidence_id="ev-private", key="is_private",
+                                      value=True, commit_sha=None)]
+        finding = evaluate_norm(n, "rtynbirf/example", facts, now=NOW)
+        self.assertEqual(finding.status, FindingStatus.NOT_APPLICABLE)
+
+    def test_conditional_norm_requires_applicability_evidence(self):
+        n = norm(conditions=(("is_private", False),), norm_class=NormClass.CONDITIONAL)
+        finding = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.UNKNOWN)
+
+    def test_conditional_norm_conflict_is_unknown(self):
+        n = norm(conditions=(("is_private", False),), norm_class=NormClass.CONDITIONAL)
+        facts = [
+            evidence(),
+            evidence(evidence_id="ev-private-a", key="is_private", value=False, commit_sha=None),
+            evidence(evidence_id="ev-private-b", key="is_private", value=True, commit_sha=None),
+        ]
+        finding = evaluate_norm(n, "rtynbirf/example", facts, now=NOW)
+        self.assertEqual(finding.status, FindingStatus.UNKNOWN)
+
+    def test_matching_condition_evaluates_norm(self):
+        n = norm(conditions=(("is_private", False),), norm_class=NormClass.CONDITIONAL)
+        facts = [evidence(), evidence(evidence_id="ev-private", key="is_private",
+                                      value=False, commit_sha=None)]
+        finding = evaluate_norm(n, "rtynbirf/example", facts, now=NOW)
+        self.assertEqual(finding.status, FindingStatus.DRIFT)
+
+    def test_norm_scope_excludes_other_subject(self):
+        n = norm(scope="rtynbirf/other")
+        finding = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.NOT_APPLICABLE)
+
     def test_auto_requires_allowlist_rollback_and_verifier(self):
         n = norm(authority=Authority.AUTO, action_kind="safe_action")
         f = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
@@ -184,13 +218,15 @@ class GovernorCoreTests(unittest.TestCase):
     def test_fsm_ledger_is_append_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "ledger" / "events.jsonl"
-            fsm = GovernorFSM(path)
+            fsm = GovernorFSM(path, run_id="run-test-001")
             fsm.advance("start")
             fsm.advance("inventory_complete")
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(rows), 2)
             self.assertEqual([row["sequence"] for row in rows], [1, 2])
             self.assertEqual(rows[-1]["to"], "OBSERVE")
+            self.assertEqual({row["run_id"] for row in rows}, {"run-test-001"})
+            self.assertTrue(all(row["recorded_at"].endswith("Z") for row in rows))
 
 
 if __name__ == "__main__":
