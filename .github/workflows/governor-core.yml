@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - "scripts/governor_core.py"
+      - "scripts/governor_github_adapter.py"
       - "tests/test_governor_core.py"
+      - "tests/test_governor_github_adapter.py"
       - ".github/workflows/governor-core.yml"
   workflow_dispatch:
 
