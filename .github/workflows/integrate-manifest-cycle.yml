@@ -1,0 +1,31 @@
+name: integrate-manifest-cycle
+on:
+  push:
+    paths:
+      - ".github/workflows/integrate-manifest-cycle.yml"
+permissions:
+  contents: write
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: governor/criterion-only-control-v2
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Merge main (dm conflicts take main)
+        run: |
+          set -euo pipefail
+          git config user.name "Полимат-Универсум"
+          git config user.email "119601232+rtynbirf@users.noreply.github.com"
+          git fetch origin main
+          git merge origin/main -m "merge main into criterion-only: sync dm ledger" || true
+          # Resolve only dm noise from main; keep governor product from head
+          git checkout --theirs dm/ledger.jsonl dm/state.json 2>/dev/null || true
+          git add dm/ledger.jsonl dm/state.json 2>/dev/null || true
+          # If merge in progress, commit
+          if [ -f .git/MERGE_HEAD ]; then
+            git commit --no-edit -m "merge main into criterion-only: dm from main" || git commit -m "merge main into criterion-only"
+          fi
+          git push origin HEAD:governor/criterion-only-control-v2
