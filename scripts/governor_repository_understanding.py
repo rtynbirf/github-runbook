@@ -22,6 +22,11 @@ EXCLUDED_DIRS = {
     ".next", ".idea", ".vscode",
 }
 SOURCE_SUFFIXES = {".py"}
+NON_PYTHON_SOURCE_SUFFIXES = {
+    ".c", ".cc", ".cpp", ".cs", ".go", ".h", ".hpp", ".java", ".js",
+    ".jsx", ".kt", ".php", ".pyx", ".rb", ".rs", ".scala", ".sh",
+    ".swift", ".ts", ".tsx", ".vue", ".svelte",
+}
 MARKER_RE = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b")
 
 
@@ -147,6 +152,30 @@ def understand_repository(root: Path) -> RepositoryModel:
             "Project metadata exists but could not be parsed reliably: "
             + "; ".join(metadata_errors),
             "Repair pyproject.toml syntax or encoding, then rerun repository understanding.",
+        )
+
+    # Do not silently call a repository understood when executable source in
+    # another language was observed but no parser/semantic analyzer handles it.
+    unsupported_sources = sorted(
+        path for path in rel_files
+        if Path(path).suffix.lower() in NON_PYTHON_SOURCE_SUFFIXES
+    )
+    if unsupported_sources:
+        languages = sorted({Path(path).suffix.lower() for path in unsupported_sources})
+        errors.append(
+            "source-language analysis incomplete for "
+            + ", ".join(languages)
+            + f": {len(unsupported_sources)} file(s) require a language-specific analyzer"
+        )
+        add(
+            "source_language_analysis_unsupported", "HIGH", "HIGH",
+            "non-python-source",
+            unsupported_sources[:50],
+            "Executable source files were observed in languages that this version "
+            "does not parse or analyze: " + ", ".join(languages)
+            + f". Files observed: {len(unsupported_sources)}.",
+            "Add and validate a language-specific understanding adapter before "
+            "using these files to plan autonomous repairs.",
         )
 
     if "README.md" not in rel_files and "README.rst" not in rel_files and "README" not in rel_files:
