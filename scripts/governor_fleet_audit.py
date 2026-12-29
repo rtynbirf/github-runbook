@@ -155,8 +155,59 @@ def main() -> int:
         ],
     }
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    # Portable run manifest: independent of GitHub Actions run metadata.
+    import hashlib
+    evidence_bytes = evidence_path.read_bytes()
+    repository_shas: dict[str, str] = {}
+    repository_evidence_counts: dict[str, int] = {}
+    with evidence_path.open("r", encoding="utf-8") as stream:
+        for line in stream:
+            record = json.loads(line)
+            subject = record.get("subject")
+            if not isinstance(subject, str):
+                continue
+            repository_evidence_counts[subject] = repository_evidence_counts.get(subject, 0) + 1
+            sha = record.get("commit_sha")
+            if isinstance(sha, str) and len(sha) == 40:
+                previous = repository_shas.setdefault(subject, sha)
+                if previous != sha:
+                    repository_shas.pop(subject, None)
+    manifest = {
+        "schema": "genesis-governor-run-manifest/v1",
+        "run_id": os.environ.get("GOVERNOR_RUN_ID", "local-" + observed_at),
+        "owner": OWNER,
+        "mode": "READ_ONLY",
+        "source_revision": os.environ.get("GOVERNOR_SOURCE_SHA") or None,
+        "observed_at": observed_at,
+        "inventory_complete": inventory_complete,
+        "repository_count": len(repositories),
+        "repositories_with_sha": len(repository_shas),
+        "repositories": [
+            {
+                "full_name": item["full_name"],
+                "default_branch": item.get("default_branch"),
+                "commit_sha": repository_shas.get(item["full_name"]),
+                "evidence_records": repository_evidence_counts.get(item["full_name"], 0),
+                "status": "OBSERVED" if item["full_name"] in repository_shas else "UNKNOWN",
+            }
+            for item in repositories
+        ],
+        "artifacts": {
+            "inventory.json": hashlib.sha256(inventory_path.read_bytes()).hexdigest(),
+            "fleet-evidence.jsonl": hashlib.sha256(evidence_bytes).hexdigest(),
+            "summary.json": hashlib.sha256(summary_path.read_bytes()).hexdigest(),
+        },
+        "mutations_performed": 0,
+        "complete": inventory_complete and len(repository_shas) == len(repositories),
+    }
+    manifest_path = OUT / "run-manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+    )
+    print(json.dumps({"manifest": str(manifest_path), "complete": manifest["complete"]}, indent=2))
     print(json.dumps(summary, indent=2, sort_keys=True))
-    return 0 if inventory_complete and repositories else 2
+    return 0 if manifest["complete"] and repositories else 2
 
 
 if __name__ == "__main__":
