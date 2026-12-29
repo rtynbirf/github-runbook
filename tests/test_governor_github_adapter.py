@@ -117,6 +117,12 @@ class GitHubAdapterTests(unittest.TestCase):
         result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
         self.assertEqual(result["branch_protection_enabled"].status, EvidenceStatus.UNKNOWN)
 
+    def test_malformed_ruleset_listing_is_unknown(self):
+        fake = FakeGitHub(rulesets=[{"name": "missing-id"}])
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.UNKNOWN)
+        self.assertIsNone(result["ruleset_deletion_guard"].value)
+
     def test_owner_mismatch_is_rejected(self):
         with self.assertRaises(ValueError):
             GitHubReadOnlyAdapter(FakeGitHub().get).collect_repo("someone-else/demo")
