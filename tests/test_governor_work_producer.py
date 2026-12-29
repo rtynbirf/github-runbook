@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.governor_work_producer import (
+from scripts.governor_work_producer import execute_order, WorkOrder, (
     ProductionError, WorkOrder, execute_order, load_orders, run_production, safe_target,
 )
 
@@ -18,6 +18,16 @@ class WorkProducerTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_unallowlisted_verifier_blocks_before_creating_target(self):
+        order = WorkOrder(
+            work_id="blocked-verifier", subject=str(self.root), kind="create_file",
+            path="generated.txt", content="must not be written", rationale="test",
+            verify_command=("python", "-m", "pytest"),
+        )
+        receipt = execute_order(self.root, order)
+        self.assertEqual(receipt.status, "BLOCKED")
+        self.assertFalse((self.root / "generated.txt").exists())
 
     def test_creates_real_file_and_verifies_bytes(self):
         order = WorkOrder("w1", "repo", "create_file", "docs/DELIVERY.md",
