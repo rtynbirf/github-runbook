@@ -31,7 +31,8 @@ independent discovery and analysis continue.
    NormClass values are descriptive categories, not an implicit priority ladder. The
    evaluator does not resolve conflicting norms by declaration order or guessed class
    precedence: simultaneously applicable norms for the same subject/fact key with
-   different expected values are BLOCKED. UNKNOWN applicability/evidence blocks the
+   different expected values or different execution contracts (authority, action,
+   rollback, verifier) are BLOCKED. UNKNOWN applicability/evidence blocks the
    corresponding shared fact group.
 4. Every write is preceded by a recorded decision and a bounded execution plan.
 5. Every mutation has a rollback plan and a distinct read-only verifier.
