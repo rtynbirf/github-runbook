@@ -441,14 +441,60 @@ def evaluate_and_decide(
     evidence: Iterable[Evidence],
     *,
     allowed_auto_actions: frozenset[str] = frozenset(),
+    allowed_controlled_actions: frozenset[str] = frozenset(),
     now: datetime | None = None,
 ) -> tuple[tuple[Finding, Decision], ...]:
-    """Deterministic batch evaluator; input ordering is preserved."""
+    """Evaluate norms together; unresolved applicability or norm conflicts block the group.
+
+    NormClass is descriptive, not an implicit precedence order. Conflicting
+    applicable norms are BLOCKED until their source data supplies an explicit,
+    governed resolution rule; input order never breaks a tie.
+    """
     evidence_items = tuple(evidence)
-    output = []
-    for subject in subjects:
-        for norm in norms:
-            finding = evaluate_norm(norm, subject, evidence_items, now=now)
-            output.append((finding, decide(norm, finding,
-                                            allowed_auto_actions=allowed_auto_actions)))
+    norm_items = tuple(norms)
+    subject_items = tuple(subjects)
+    output: list[tuple[Finding, Decision]] = []
+
+    for subject in subject_items:
+        evaluated = [
+            (norm, evaluate_norm(norm, subject, evidence_items, now=now))
+            for norm in norm_items
+        ]
+        groups: dict[str, list[tuple[Norm, Finding]]] = {}
+        for norm, finding in evaluated:
+            if finding.status is not FindingStatus.NOT_APPLICABLE:
+                groups.setdefault(norm.fact_key, []).append((norm, finding))
+
+        group_block_reasons: dict[str, str] = {}
+        for fact_key, members in groups.items():
+            expected_values = {
+                json.dumps(norm.expected, sort_keys=True, default=str)
+                for norm, _ in members
+            }
+            if len(expected_values) > 1:
+                group_block_reasons[fact_key] = (
+                    "conflicting applicable norms specify different expected values; "
+                    "no implicit NormClass or input-order precedence is permitted"
+                )
+            elif any(finding.status is FindingStatus.UNKNOWN for _, finding in members):
+                group_block_reasons[fact_key] = (
+                    "an applicable norm has UNKNOWN evidence/applicability; "
+                    "the shared fact group is blocked"
+                )
+
+        for norm, finding in evaluated:
+            reason = group_block_reasons.get(norm.fact_key)
+            if reason and finding.status is not FindingStatus.NOT_APPLICABLE:
+                decision = Decision(
+                    norm.norm_id, subject, ActionClass.BLOCKED, None, reason,
+                    finding.evidence_ids,
+                )
+            else:
+                decision = decide(
+                    norm, finding,
+                    allowed_auto_actions=allowed_auto_actions,
+                    allowed_controlled_actions=allowed_controlled_actions,
+                )
+            output.append((finding, decision))
+
     return tuple(output)
