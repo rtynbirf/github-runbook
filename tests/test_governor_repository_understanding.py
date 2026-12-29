@@ -1,0 +1,60 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.governor_repository_understanding import understand_repository
+
+
+class RepositoryUnderstandingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_builds_inventory_and_finds_missing_tests(self):
+        (self.root / "pyproject.toml").write_text(
+            '[project]\nname = "sample"\ndependencies = ["requests>=2"]\n',
+            encoding="utf-8",
+        )
+        (self.root / "engine.py").write_text("import json\nVALUE = 1\n", encoding="utf-8")
+        model = understand_repository(self.root)
+        self.assertEqual(model.scan_status, "COMPLETE")
+        self.assertIn("engine.py", model.python_files)
+        self.assertIn("requests", model.dependency_names)
+        self.assertTrue(any(f.kind == "test_files_not_observed" for f in model.findings))
+
+    def test_detects_syntax_errors_and_marks_scan_incomplete(self):
+        (self.root / "broken.py").write_text("def broken(:\n", encoding="utf-8")
+        model = understand_repository(self.root)
+        self.assertEqual(model.scan_status, "INCOMPLETE")
+        self.assertTrue(any(f.kind == "python_source_unparseable" for f in model.findings))
+
+    def test_detects_todo_and_dynamic_execution(self):
+        (self.root / "module.py").write_text(
+            "# TODO: finish this\neval('1 + 1')\n", encoding="utf-8"
+        )
+        model = understand_repository(self.root)
+        kinds = {f.kind for f in model.findings}
+        self.assertIn("unfinished_work_marker", kinds)
+        self.assertIn("dynamic_code_execution", kinds)
+
+    def test_model_hash_is_deterministic(self):
+        (self.root / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
+        first = understand_repository(self.root)
+        second = understand_repository(self.root)
+        self.assertEqual(first.model_sha256, second.model_sha256)
+
+    def test_excludes_generated_and_dependency_directories(self):
+        (self.root / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
+        generated = self.root / "node_modules" / "ignored.py"
+        generated.parent.mkdir()
+        generated.write_text("raise RuntimeError()\n", encoding="utf-8")
+        model = understand_repository(self.root)
+        self.assertNotIn("node_modules/ignored.py", model.python_files)
+        self.assertEqual(model.scan_status, "COMPLETE")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
