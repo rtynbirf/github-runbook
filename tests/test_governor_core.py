@@ -254,6 +254,22 @@ class GovernorCoreTests(unittest.TestCase):
         self.assertTrue(all(decision.action_class is ActionClass.AUTO
                             for _, decision in results))
 
+    def test_same_expected_value_with_different_execution_contracts_blocks(self):
+        first = norm(norm_id="N-1", expected="read", authority=Authority.AUTO,
+                     action_kind="set_workflow_permissions")
+        second = norm(norm_id="N-2", expected="read", authority=Authority.CONTROLLED,
+                      action_kind="delete_workflow")
+        results = evaluate_and_decide(
+            [first, second], ["rtynbirf/example"], [evidence()],
+            allowed_auto_actions=frozenset({"set_workflow_permissions"}),
+            allowed_controlled_actions=frozenset({"delete_workflow"}),
+            now=NOW,
+        )
+        self.assertTrue(all(decision.action_class is ActionClass.BLOCKED
+                            for _, decision in results))
+        self.assertTrue(all("execution contracts" in decision.reason
+                            for _, decision in results))
+
     def test_self_verification_fails(self):
         receipt = VerificationReceipt(
             action_id="a1", executor_source="github_write_api",
