@@ -86,6 +86,9 @@ def jsonable(value: Any) -> Any:
 
 
 def main() -> int:
+    if not TOKEN:
+        print("BLOCKED: GOVERNOR_READ_TOKEN is required for complete account-wide discovery.", file=sys.stderr)
+        return 2
     OUT.mkdir(parents=True, exist_ok=True)
     observed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     repositories, inventory_complete = discover_owned_repositories()
