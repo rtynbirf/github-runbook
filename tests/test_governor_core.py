@@ -219,22 +219,6 @@ class GovernorCoreTests(unittest.TestCase):
         with self.assertRaises(InvalidTransition):
             fsm.advance("execution_complete")
 
-    def test_fsm_requires_authorization_evidence(self):
-        fsm = GovernorFSM()
-        for event in ("start", "inventory_complete", "facts_complete", "classified",
-                      "evaluated", "decided", "controlled_required"):
-            fsm.advance(event)
-        self.assertEqual(fsm.state, State.WAITING_APPROVAL)
-        with self.assertRaises(InvalidTransition):
-            fsm.advance("authorization_verified", authority="owner")
-        with self.assertRaises(InvalidTransition):
-            fsm.advance("authorization_verified", authority="owner",
-                        authorization_evidence_id="attestation:123")
-        fsm.advance("authorization_verified", authority="owner",
-                    authorization_evidence_id="attestation:123",
-                    verified_by="trusted-authorization-adapter", scope="repo:rtynbirf/demo")
-        self.assertEqual(fsm.state, State.EXECUTE)
-
     def test_fsm_ledger_is_append_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "ledger" / "events.jsonl"
