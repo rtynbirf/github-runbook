@@ -180,6 +180,11 @@ class VerificationReceipt:
     action_id: str
     executor_source: str
     verifier_source: str
+    executor_principal: str
+    verifier_principal: str
+    executor_implementation: str
+    verifier_implementation: str
+    verifier_read_only: bool
     verification_status: EvidenceStatus
     verification_evidence_id: str | None
     observed_after: Any
@@ -289,7 +294,17 @@ def verify_receipt(receipt: VerificationReceipt) -> tuple[bool, str]:
     if not receipt.executor_source or not receipt.verifier_source:
         return False, "missing executor or verifier identity"
     if receipt.executor_source == receipt.verifier_source:
-        return False, "self-verification is not independent"
+        return False, "executor and verifier use the same observation source"
+    if not receipt.executor_principal or not receipt.verifier_principal:
+        return False, "missing executor or verifier principal"
+    if receipt.executor_principal == receipt.verifier_principal:
+        return False, "executor and verifier must be distinct principals"
+    if not receipt.executor_implementation or not receipt.verifier_implementation:
+        return False, "missing executor or verifier implementation identity"
+    if receipt.executor_implementation == receipt.verifier_implementation:
+        return False, "executor and verifier must use distinct implementations"
+    if not receipt.verifier_read_only:
+        return False, "verifier must use read-only access"
     if receipt.verification_status is not EvidenceStatus.OBSERVED:
         return False, "verification evidence is not OBSERVED"
     if not receipt.verification_evidence_id:
@@ -314,8 +329,11 @@ class GovernorFSM:
         if target is None:
             raise InvalidTransition(f"{self.state.value} does not accept {event!r}")
         if self.state is State.WAITING_APPROVAL and event == "authorization_verified":
-            if not evidence.get("authorization_evidence_id") or not evidence.get("authority"):
-                raise InvalidTransition("verified authorization requires evidence_id and authority")
+            required = ("authorization_evidence_id", "authority", "verified_by", "scope")
+            if any(not evidence.get(key) for key in required):
+                raise InvalidTransition(
+                    "verified authorization requires evidence_id, authority, verified_by and scope"
+                )
         previous = self.state
         self.state = target
         self.sequence += 1
