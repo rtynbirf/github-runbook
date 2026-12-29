@@ -28,6 +28,11 @@ independent discovery and analysis continue.
 2. Current account state is evidence, not the norm.
 3. Norms have explicit source, version, class, applicability, scope, freshness, and exception
    predicates. An unmet applicability condition is NOT_APPLICABLE, not PASS.
+   NormClass values are descriptive categories, not an implicit priority ladder. The
+   evaluator does not resolve conflicting norms by declaration order or guessed class
+   precedence: simultaneously applicable norms for the same subject/fact key with
+   different expected values are BLOCKED. UNKNOWN applicability/evidence blocks the
+   corresponding shared fact group.
 4. Every write is preceded by a recorded decision and a bounded execution plan.
 5. Every mutation has a rollback plan and a distinct read-only verifier.
 6. A verifier must differ from the executor by source, principal, and implementation.
