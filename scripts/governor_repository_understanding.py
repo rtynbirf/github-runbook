@@ -171,6 +171,7 @@ def _extract_python_structure(tree: ast.AST, path: str) -> tuple[list[tuple[str,
 def _resolve_python_calls(
     symbols: list[tuple[str, str, str, int]],
     calls: list[tuple[str, str, str, int]],
+    resolved_imports: list[tuple[str, str, str, str, str, int]] | None = None,
 ) -> tuple[
     list[tuple[str, str, str, str, str, int]],
     list[tuple[str, str, str, int, str]],
@@ -187,6 +188,13 @@ def _resolve_python_calls(
         short_name = qualified.rsplit(".", 1)[-1]
         by_file_and_name.setdefault((path, short_name), []).append(symbol)
         by_file_and_qualified[(path, qualified)] = symbol
+
+    # Imported function/class aliases are concrete cross-file edges only when
+    # the import itself resolved to a repository file and the target symbol exists.
+    imported_targets: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for source, target_path, _module, imported_name, local_name, _line in (resolved_imports or []):
+        if imported_name:
+            imported_targets.setdefault((source, local_name), []).append((target_path, imported_name))
 
     resolved: list[tuple[str, str, str, str, str, int]] = []
     unresolved: list[tuple[str, str, str, int, str]] = []
@@ -207,6 +215,20 @@ def _resolve_python_calls(
             method_name = callee.split(".", 1)[1]
             target = by_file_and_qualified.get((path, f"{class_name}.{method_name}"))
             reason = "receiver_method_not_resolved" if target is None else ""
+
+        if target is None and callee.isidentifier():
+            imported = imported_targets.get((path, callee), [])
+            imported_symbols = [
+                by_file_and_qualified[(target_path, target_name)]
+                for target_path, target_name in imported
+                if (target_path, target_name) in by_file_and_qualified
+            ]
+            if len(imported_symbols) == 1:
+                target = imported_symbols[0]
+            elif len(imported_symbols) > 1:
+                reason = "ambiguous_imported_definition"
+            elif imported:
+                reason = "imported_symbol_not_found"
 
         if target is None:
             unresolved.append((path, caller, callee, line, reason))
@@ -397,7 +419,9 @@ def understand_repository(root: Path) -> RepositoryModel:
         except OSError as exc:
             errors.append(f"{name}: read failed: {type(exc).__name__}: {exc}")
 
-    python_resolved_calls, python_unresolved_calls = _resolve_python_calls(python_symbols, python_calls)
+    python_resolved_calls, python_unresolved_calls = _resolve_python_calls(
+        python_symbols, python_calls, python_resolved_imports
+    )
     python_resolved_imports, python_unresolved_imports = _resolve_python_imports(python_imports, python_paths, python_symbols)
 
     model_payload = {
