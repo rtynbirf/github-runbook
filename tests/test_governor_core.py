@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Tests for the deterministic GENESIS GITHUB GOVERNOR core."""
+
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from scripts.governor_core import (
+    ActionClass, Authority, Evidence, EvidenceStatus, FindingStatus,
+    GovernorFSM, InvalidTransition, Norm, NormClass, State,
+    VerificationReceipt, decide, evaluate_norm, verify_receipt,
+)
+
+
+NOW = datetime(2026, 12, 29, 9, 0, tzinfo=timezone.utc)
+STAMP = "2026-12-29T08:59:00Z"
+
+
+def norm(**overrides):
+    values = dict(
+        norm_id="WF-001", version="1.0.0", statement="workflow permission baseline",
+        source="account-policy:test", norm_class=NormClass.CONDITIONAL,
+        authority=Authority.CONTROLLED, fact_key="workflow_permissions",
+        expected="read", scope="*", max_age_seconds=3600, requires_sha=True,
+        action_kind="set_workflow_permissions", rollback="restore previous blob",
+        verifier_key="github_contents_api",
+    )
+    values.update(overrides)
+    return Norm(**values)
+
+
+def evidence(**overrides):
+    values = dict(
+        evidence_id="ev-1", subject="rtynbirf/example",
+        key="workflow_permissions", value="write", source="github_contents_api",
+        observed_at=STAMP, status=EvidenceStatus.OBSERVED,
+        commit_sha="a" * 40,
+    )
+    values.update(overrides)
+    return Evidence(**values)
+
+
+class GovernorCoreTests(unittest.TestCase):
+    def test_observed_matching_value_passes(self):
+        finding = evaluate_norm(norm(expected="write"), "rtynbirf/example",
+                                [evidence()], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.PASS)
+
+    def test_observed_difference_is_drift(self):
+        finding = evaluate_norm(norm(), "rtynbirf/example", [evidence()], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.DRIFT)
+
+    def test_missing_evidence_is_unknown_not_pass(self):
+        finding = evaluate_norm(norm(), "rtynbirf/example", [], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.UNKNOWN)
+
+    def test_inferred_evidence_is_unknown(self):
+        finding = evaluate_norm(norm(), "rtynbirf/example",
+                                [evidence(status=EvidenceStatus.INFERRED)], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.UNKNOWN)
+
+    def test_stale_evidence_is_unknown(self):
+        finding = evaluate_norm(norm(max_age_seconds=10), "rtynbirf/example",
+                                [evidence(observed_at="2026-12-28T08:00:00Z")], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.UNKNOWN)
+
+    def test_sha_required(self):
+        finding = evaluate_norm(norm(), "rtynbirf/example",
+                                [evidence(commit_sha=None)], now=NOW)
+        self.assertEqual(finding.status, FindingStatus.UNKNOWN)
+
+    def test_conflicting_observations_are_unknown(self):
+        finding = evaluate_norm(norm(), "rtynbirf/example",
+                                [evidence(), evidence(evidence_id="ev-2", value="read")],
+                                now=NOW)
+        self.assertEqual(finding.status, FindingStatus.UNKNOWN)
+        self.assertIn("conflicting", finding.reason)
+
+    def test_auto_requires_allowlist_rollback_and_verifier(self):
+        n = norm(authority=Authority.AUTO, action_kind="safe_action")
+        f = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
+        self.assertEqual(decide(n, f).action_class, ActionClass.BLOCKED)
+        self.assertEqual(
+            decide(n, f, allowed_auto_actions=frozenset({"safe_action"})).action_class,
+            ActionClass.AUTO,
+        )
+        self.assertEqual(
+            decide(norm(authority=Authority.AUTO, rollback=None), f,
+                   allowed_auto_actions=frozenset({"set_workflow_permissions"})).action_class,
+            ActionClass.BLOCKED,
+        )
+
+    def test_unknown_never_authorizes(self):
+        n = norm(authority=Authority.AUTO)
+        f = evaluate_norm(n, "rtynbirf/example", [], now=NOW)
+        self.assertEqual(decide(n, f, allowed_auto_actions=frozenset({"set_workflow_permissions"})).action_class,
+                         ActionClass.BLOCKED)
+
+    def test_owner_action_stays_owner(self):
+        n = norm(authority=Authority.OWNER)
+        f = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
+        self.assertEqual(decide(n, f).action_class, ActionClass.OWNER)
+
+    def test_self_verification_fails(self):
+        receipt = VerificationReceipt(
+            action_id="a1", executor_source="github_write_api",
+            verifier_source="github_write_api", executor_principal="autopilot",
+            verifier_principal="autopilot", executor_implementation="writer-v1",
+            verifier_implementation="writer-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
+            verification_evidence_id="ev-2", observed_after="read", expected_after="read",
+        )
+        self.assertFalse(verify_receipt(receipt)[0])
+
+    def test_independent_verification_requires_evidence(self):
+        receipt = VerificationReceipt(
+            action_id="a1", executor_source="github_write_api",
+            verifier_source="github_contents_api", executor_principal="autopilot",
+            verifier_principal="readonly-auditor", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
+            verification_evidence_id="ev-2", observed_after="read", expected_after="read",
+            artifact_change=True,
+        )
+        self.assertFalse(verify_receipt(receipt)[0])
+
+    def test_distinct_source_but_same_principal_is_not_independent(self):
+        receipt = VerificationReceipt(
+            action_id="a1", executor_source="github_write_api",
+            verifier_source="github_contents_api", executor_principal="same-agent",
+            verifier_principal="same-agent", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
+            verification_evidence_id="ev-2", observed_after="read", expected_after="read",
+        )
+        self.assertFalse(verify_receipt(receipt)[0])
+
+    def test_verifier_must_be_read_only(self):
+        receipt = VerificationReceipt(
+            action_id="a1", executor_source="github_write_api",
+            verifier_source="git_read_api", executor_principal="autopilot",
+            verifier_principal="auditor", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=False,
+            verification_status=EvidenceStatus.OBSERVED,
+            verification_evidence_id="ev-2", observed_after="read", expected_after="read",
+        )
+        self.assertFalse(verify_receipt(receipt)[0])
+
+    def test_valid_independent_verification(self):
+        receipt = VerificationReceipt(
+            action_id="a1", executor_source="github_write_api",
+            verifier_source="github_contents_api", executor_principal="autopilot",
+            verifier_principal="readonly-auditor", executor_implementation="writer-v1",
+            verifier_implementation="reader-v1", verifier_read_only=True,
+            verification_status=EvidenceStatus.OBSERVED,
+            verification_evidence_id="ev-2", observed_after="read", expected_after="read",
+            artifact_change=True, after_sha="b" * 40,
+        )
+        self.assertTrue(verify_receipt(receipt)[0])
+
+    def test_fsm_rejects_illegal_transition(self):
+        fsm = GovernorFSM()
+        with self.assertRaises(InvalidTransition):
+            fsm.advance("execution_complete")
+
+    def test_fsm_requires_authorization_evidence(self):
+        fsm = GovernorFSM()
+        for event in ("start", "inventory_complete", "facts_complete", "classified",
+                      "evaluated", "decided", "controlled_required"):
+            fsm.advance(event)
+        self.assertEqual(fsm.state, State.WAITING_APPROVAL)
+        with self.assertRaises(InvalidTransition):
+            fsm.advance("authorization_verified", authority="owner")
+        with self.assertRaises(InvalidTransition):
+            fsm.advance("authorization_verified", authority="owner",
+                        authorization_evidence_id="attestation:123")
+        fsm.advance("authorization_verified", authority="owner",
+                    authorization_evidence_id="attestation:123",
+                    verified_by="trusted-authorization-adapter", scope="repo:rtynbirf/demo")
+        self.assertEqual(fsm.state, State.EXECUTE)
+
+    def test_fsm_ledger_is_append_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ledger" / "events.jsonl"
+            fsm = GovernorFSM(path)
+            fsm.advance("start")
+            fsm.advance("inventory_complete")
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 2)
+            self.assertEqual([row["sequence"] for row in rows], [1, 2])
+            self.assertEqual(rows[-1]["to"], "OBSERVE")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
