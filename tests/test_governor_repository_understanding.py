@@ -143,7 +143,7 @@ class RepositoryUnderstandingTests(unittest.TestCase):
         (self.root / "pkg").mkdir()
         (self.root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
         (self.root / "pkg" / "helpers.py").write_text(
-            "def normalize(value):\\n    return value\\n", encoding="utf-8"
+            "def normalize(value):\n    return value\n", encoding="utf-8"
         )
         (self.root / "app.py").write_text(
             "from pkg.helpers import normalize as clean\\n"
@@ -161,11 +161,28 @@ class RepositoryUnderstandingTests(unittest.TestCase):
             resolved,
         )
 
-    def test_resolves_relative_import_and_keeps_external_import_unknown(self):
+    def test_resolves_calls_through_imported_aliases_across_files(self):
         (self.root / "pkg").mkdir()
         (self.root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
         (self.root / "pkg" / "helpers.py").write_text(
             "def normalize(value):\\n    return value\\n", encoding="utf-8"
+        )
+        (self.root / "app.py").write_text(
+            "from pkg.helpers import normalize as clean\\n"
+            "def build(value):\\n    return clean(value)\\n",
+            encoding="utf-8",
+        )
+        model = understand_repository(self.root)
+        self.assertIn(
+            ("app.py", "build", "clean", "pkg/helpers.py", "normalize", 3),
+            model.python_resolved_calls,
+        )
+
+    def test_resolves_relative_import_and_keeps_external_import_unknown(self):
+        (self.root / "pkg").mkdir()
+        (self.root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (self.root / "pkg" / "helpers.py").write_text(
+            "def normalize(value):\n    return value\n", encoding="utf-8"
         )
         (self.root / "pkg" / "service.py").write_text(
             "from .helpers import normalize\\nimport requests\\n",
