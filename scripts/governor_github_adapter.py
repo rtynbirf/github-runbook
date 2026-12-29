@@ -168,7 +168,9 @@ class GitHubReadOnlyAdapter:
                 non_fast_forward_guard = False
                 for item in rulesets:
                     if not isinstance(item, dict) or not item.get("id"):
-                        continue
+                        deletion_guard = None
+                        non_fast_forward_guard = None
+                        break
                     detail_status, detail = self._get(
                         f"{repo_path}/rulesets/{item['id']}"
                     )
