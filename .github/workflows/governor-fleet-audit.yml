@@ -26,6 +26,7 @@ jobs:
           GOVERNOR_OUTPUT: artifacts/governor
         run: python -m scripts.governor_fleet_audit
       - name: Upload immutable run evidence
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: governor-fleet-evidence-${{ github.run_id }}-${{ github.run_attempt }}
