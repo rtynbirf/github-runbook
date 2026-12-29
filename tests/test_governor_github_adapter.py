@@ -56,7 +56,7 @@ class FakeGitHub:
             )
         if path.endswith("/branches/main/protection"):
             return self.branch_protection_status, {}
-        if path == "/repos/rtynbirf/demo/rulesets":
+        if path.startswith("/repos/rtynbirf/demo/rulesets?"):
             return self.ruleset_status, self.rulesets if self.ruleset_status == 200 else {}
         if path.startswith("/repos/rtynbirf/demo/rulesets/"):
             if self.ruleset_status != 200:
@@ -86,17 +86,16 @@ class GitHubAdapterTests(unittest.TestCase):
         self.assertEqual(result["mutable_uses_count"].value, 1)
         self.assertEqual(result["workflow_permissions_missing_count"].value, 0)
         self.assertEqual(result["pull_request_target_count"].value, 1)
-        self.assertEqual(result["branch_protection_enabled"].value, False)
+        self.assertEqual(result["branch_protection_enabled"].status, EvidenceStatus.UNKNOWN)
         self.assertEqual(result["ruleset_deletion_guard"].value, True)
         self.assertEqual(result["ruleset_non_fast_forward_guard"].value, True)
         self.assertEqual(result["mutable_uses_count"].commit_sha, SHA)
 
-    def test_missing_workflows_directory_is_observed_empty(self):
+    def test_missing_workflows_directory_is_unknown_not_empty(self):
         fake = FakeGitHub(workflows_status=404)
         result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
-        self.assertEqual(result["workflow_count"].value, 0)
-        self.assertEqual(result["mutable_uses_count"].value, 0)
-        self.assertEqual(result["workflow_count"].status, EvidenceStatus.OBSERVED)
+        self.assertIsNone(result["workflow_count"].value)
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.UNKNOWN)
 
     def test_forbidden_ruleset_scan_is_unknown_not_unprotected(self):
         fake = FakeGitHub(ruleset_status=403)
@@ -122,6 +121,21 @@ class GitHubAdapterTests(unittest.TestCase):
         result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
         self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.UNKNOWN)
         self.assertIsNone(result["ruleset_deletion_guard"].value)
+
+
+    def test_ruleset_listing_is_paginated(self):
+        calls = []
+        fake = FakeGitHub()
+        def get(path):
+            calls.append(path)
+            if path.startswith("/repos/rtynbirf/demo/rulesets?"):
+                if "page=1" in path:
+                    return 200, [{"id": i} for i in range(100)]
+                return 200, [{"id": 101}]
+            return fake.get(path)
+        result = by_key(GitHubReadOnlyAdapter(get).collect_repo("rtynbirf/demo"))
+        self.assertTrue(any("page=2" in path for path in calls))
+        self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.OBSERVED)
 
     def test_owner_mismatch_is_rejected(self):
         with self.assertRaises(ValueError):
