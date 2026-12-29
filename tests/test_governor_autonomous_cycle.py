@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from scripts.governor_autonomous_cycle import run_autonomous_cycle
+from scripts.governor_repository_understanding import understand_repository
 
 
 class AutonomousCycleTests(unittest.TestCase):
@@ -59,6 +60,51 @@ class AutonomousCycleTests(unittest.TestCase):
         self.assertEqual(second.cycles, 0)
         self.assertEqual(second.status, "NO_SAFE_AUTOMATIC_WORK")
         self.assertEqual(first.final_model_sha256, second.final_model_sha256)
+
+    def test_interfile_unresolved_does_not_auto_repair_code(self):
+        """Cross-file gaps are visible to Understanding but not auto-repaired.
+
+        Fixture: caller imports a missing local symbol. Cycle must not invent
+        a fix file or rewrite sources. Status remains NO_SAFE_AUTOMATIC_WORK
+        when README already exists (no README class work either).
+        """
+        (self.root / "pyproject.toml").write_text(
+            '[project]\nname = "interfile-sample"\n', encoding="utf-8"
+        )
+        (self.root / "README.md").write_text(
+            "# interfile-sample\n", encoding="utf-8"
+        )
+        (self.root / "pkg").mkdir()
+        (self.root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (self.root / "pkg" / "service.py").write_text(
+            "from pkg.helpers import normalize\n"
+            "def run(value):\n    return normalize(value)\n",
+            encoding="utf-8",
+        )
+        # helpers.py intentionally absent → unresolved import edge
+
+        before = understand_repository(self.root)
+        unresolved = set(before.python_unresolved_imports)
+        self.assertTrue(
+            any("helpers" in str(item) for item in unresolved),
+            msg=f"expected unresolved helpers import, got {unresolved!r}",
+        )
+
+        result = run_autonomous_cycle(
+            self.root, self.root / "receipts.jsonl"
+        )
+
+        self.assertEqual(result.status, "NO_SAFE_AUTOMATIC_WORK")
+        self.assertEqual(result.cycles, 0)
+        self.assertEqual(result.repaired_work_ids, ())
+        self.assertFalse((self.root / "pkg" / "helpers.py").exists())
+        self.assertEqual(
+            (self.root / "pkg" / "service.py").read_text(encoding="utf-8"),
+            "from pkg.helpers import normalize\n"
+            "def run(value):\n    return normalize(value)\n",
+        )
+        after = understand_repository(self.root)
+        self.assertEqual(before.model_sha256, after.model_sha256)
 
 
 if __name__ == "__main__":
