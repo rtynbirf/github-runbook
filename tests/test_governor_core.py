@@ -132,10 +132,30 @@ class GovernorCoreTests(unittest.TestCase):
         self.assertEqual(decide(n, f, allowed_auto_actions=frozenset({"set_workflow_permissions"})).action_class,
                          ActionClass.BLOCKED)
 
-    def test_owner_action_stays_owner(self):
-        n = norm(authority=Authority.OWNER)
+    def test_controlled_action_is_criterion_authorized_without_person(self):
+        n = norm(authority=Authority.CONTROLLED, action_kind="isolated_pr_change")
         f = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
-        self.assertEqual(decide(n, f).action_class, ActionClass.OWNER)
+        self.assertEqual(decide(n, f).action_class, ActionClass.BLOCKED)
+        decision = decide(n, f, allowed_controlled_actions=frozenset({"isolated_pr_change"}))
+        self.assertEqual(decision.action_class, ActionClass.CONTROLLED)
+
+    def test_controlled_action_requires_rollback_and_verifier(self):
+        n = norm(authority=Authority.CONTROLLED, action_kind="isolated_pr_change", rollback=None)
+        f = evaluate_norm(n, "rtynbirf/example", [evidence()], now=NOW)
+        decision = decide(n, f, allowed_controlled_actions=frozenset({"isolated_pr_change"}))
+        self.assertEqual(decision.action_class, ActionClass.BLOCKED)
+
+    def test_no_personal_approval_state_or_owner_authority(self):
+        self.assertFalse(hasattr(State, "WAITING_APPROVAL"))
+        self.assertFalse(hasattr(Authority, "OWNER"))
+        self.assertFalse(hasattr(ActionClass, "OWNER"))
+        fsm = GovernorFSM()
+        for event in ("start", "inventory_complete", "facts_complete", "classified",
+                      "evaluated", "decided", "controlled_eligible"):
+            fsm.advance(event)
+        self.assertEqual(fsm.state, State.EXECUTE)
+        with self.assertRaises(InvalidTransition):
+            fsm.advance("authorization_verified")
 
     def test_self_verification_fails(self):
         receipt = VerificationReceipt(
