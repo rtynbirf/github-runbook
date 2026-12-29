@@ -29,17 +29,21 @@ HIVE-AUDITOR остаётся источником обнаружения. Эт�
 
 ## Связь с существующими органами
 
-1. HIVE-AUDITOR — наблюдения и кандидаты отклонений.
-2. GENESIS GITHUB GOVERNOR — оценка применимости норм, решения, состояния и доказательства.
-3. HIVE-AUTOPILOT — будущий исполнитель только после переноса операций за интерфейс разрешений и независимой проверки.
-4. inv-automat — источник инвентаризации и изменений флота.
-5. Polymath Multiagent — параллельные исследовательские и аналитические функции; не источник права на запись.
+1. HIVE-AUDITOR остаётся источником fleet discovery и первичных кандидатов отклонений.
+2. `governor_github_adapter.py` — read-only per-repository evidence adapter для повторной проверки выбранного объекта. Он не вызывает `/user/repos` и не создаёт вторую инвентаризацию. Он фиксирует ref до/после чтения; если ref изменился, branch-bound факты становятся UNKNOWN.
+3. GENESIS GITHUB GOVERNOR — оценка применимости норм, решения, состояния и доказательства.
+4. HIVE-AUTOPILOT — будущий исполнитель только после переноса операций за интерфейс разрешений и независимой проверки.
+5. inv-automat — источник инвентаризации и изменений флота.
+6. Polymath Multiagent — параллельные исследовательские и аналитические функции; не источник права на запись.
+
+Адаптер отдельно проверяет содержимое workflow-файлов и полные детали rulesets. HTTP 403 и ошибки чтения дают UNKNOWN; 404 каталога workflows трактуется как наблюдаемое отсутствие каталога, а не как сбой доступа. Пока адаптер не подключён к HIVE-AUDITOR и не используется в live-пилоте, он не является доказательством завершённого account-wide аудита.
 
 ## Запуск тестов
 
 ```bash
-python3 -m py_compile scripts/governor_core.py tests/test_governor_core.py
+python3 -m py_compile scripts/governor_core.py scripts/governor_github_adapter.py tests/test_governor_core.py tests/test_governor_github_adapter.py
 python3 -m unittest discover -s tests -p 'test_governor_core.py' -v
+python3 -m unittest discover -s tests -p 'test_governor_github_adapter.py' -v
 ```
 
 Эта версия является проверяемым управляющим ядром, но ещё не заявляет о готовности полного автономного аккаунтного управления.
