@@ -467,14 +467,21 @@ def evaluate_and_decide(
 
         group_block_reasons: dict[str, str] = {}
         for fact_key, members in groups.items():
-            expected_values = {
-                json.dumps(norm.expected, sort_keys=True, default=str)
+            execution_contracts = {
+                (
+                    json.dumps(norm.expected, sort_keys=True, default=str),
+                    norm.authority.value,
+                    norm.action_kind,
+                    norm.rollback,
+                    norm.verifier_key,
+                )
                 for norm, _ in members
             }
-            if len(expected_values) > 1:
+            if len(execution_contracts) > 1:
                 group_block_reasons[fact_key] = (
-                    "conflicting applicable norms specify different expected values; "
-                    "no implicit NormClass or input-order precedence is permitted"
+                    "conflicting applicable norms specify different expected values "
+                    "or execution contracts; no implicit NormClass or input-order "
+                    "precedence is permitted"
                 )
             elif any(finding.status is FindingStatus.UNKNOWN for _, finding in members):
                 group_block_reasons[fact_key] = (
