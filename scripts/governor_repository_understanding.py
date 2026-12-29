@@ -419,10 +419,12 @@ def understand_repository(root: Path) -> RepositoryModel:
         except OSError as exc:
             errors.append(f"{name}: read failed: {type(exc).__name__}: {exc}")
 
+    python_resolved_imports, python_unresolved_imports = _resolve_python_imports(
+        python_imports, python_paths, python_symbols
+    )
     python_resolved_calls, python_unresolved_calls = _resolve_python_calls(
         python_symbols, python_calls, python_resolved_imports
     )
-    python_resolved_imports, python_unresolved_imports = _resolve_python_imports(python_imports, python_paths, python_symbols)
 
     model_payload = {
         "files": file_digests,
