@@ -51,6 +51,8 @@ class RepositoryModel:
     test_files: tuple[str, ...]
     package_names: tuple[str, ...]
     imports: dict[str, tuple[str, ...]]
+    python_symbols: tuple[tuple[str, str, str, int], ...]
+    python_calls: tuple[tuple[str, str, str, int], ...]
     dependency_names: tuple[str, ...]
     findings: tuple[Finding, ...]
     errors: tuple[str, ...]
@@ -113,6 +115,51 @@ def _read_pyproject(path: Path) -> tuple[dict[str, Any], list[str], list[str]]:
         return project, sorted(name for name in names if name), []
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
         return {}, [], [f"pyproject.toml: {type(exc).__name__}: {exc}"]
+
+
+def _extract_python_structure(tree: ast.AST, path: str) -> tuple[list[tuple[str, str, str, int]], list[tuple[str, str, str, int]]]:
+    """Extract syntactic definitions and call sites without claiming resolution.
+
+    Calls are observations, not proven runtime edges: dynamic dispatch,
+    decorators, imports, and reflection can change their targets.
+    """
+    symbols: list[tuple[str, str, str, int]] = []
+    calls: list[tuple[str, str, str, int]] = []
+    scopes: list[str] = []
+
+    class Visitor(ast.NodeVisitor):
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            qualified = ".".join([*scopes, node.name])
+            symbols.append((path, "function", qualified, node.lineno))
+            scopes.append(node.name)
+            self.generic_visit(node)
+            scopes.pop()
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            qualified = ".".join([*scopes, node.name])
+            symbols.append((path, "async_function", qualified, node.lineno))
+            scopes.append(node.name)
+            self.generic_visit(node)
+            scopes.pop()
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            qualified = ".".join([*scopes, node.name])
+            symbols.append((path, "class", qualified, node.lineno))
+            scopes.append(node.name)
+            self.generic_visit(node)
+            scopes.pop()
+
+        def visit_Call(self, node: ast.Call) -> None:
+            caller = ".".join(scopes) if scopes else "<module>"
+            try:
+                callee = ast.unparse(node.func)
+            except Exception:
+                callee = type(node.func).__name__
+            calls.append((path, caller, callee, node.lineno))
+            self.generic_visit(node)
+
+    Visitor().visit(tree)
+    return symbols, calls
 
 
 def understand_repository(root: Path) -> RepositoryModel:
@@ -192,6 +239,8 @@ def understand_repository(root: Path) -> RepositoryModel:
             "Determine test strategy and add focused tests for externally observable behavior.")
 
     import_graph: dict[str, tuple[str, ...]] = {}
+    python_symbols: list[tuple[str, str, str, int]] = []
+    python_calls: list[tuple[str, str, str, int]] = []
     for rel in python_paths:
         path = rel_files[rel]
         try:
@@ -203,6 +252,10 @@ def understand_repository(root: Path) -> RepositoryModel:
                 "Repair the syntax or encoding failure, then rerun the repository analysis.")
             errors.append(f"{rel}: {type(exc).__name__}: {exc}")
             continue
+
+        symbols, calls = _extract_python_structure(tree, rel)
+        python_symbols.extend(symbols)
+        python_calls.extend(calls)
 
         imported: set[str] = set()
         for node in ast.walk(tree):
@@ -253,6 +306,8 @@ def understand_repository(root: Path) -> RepositoryModel:
         "test_files": test_paths,
         "packages": packages,
         "imports": {key: list(value) for key, value in sorted(import_graph.items())},
+        "python_symbols": sorted(python_symbols),
+        "python_calls": sorted(python_calls),
         "dependencies": dependencies,
         "findings": [asdict(item) for item in sorted(findings, key=lambda x: x.finding_id)],
         "errors": sorted(errors),
@@ -263,7 +318,8 @@ def understand_repository(root: Path) -> RepositoryModel:
     status = "INCOMPLETE" if errors else "COMPLETE"
     return RepositoryModel(
         str(root), status, len(files), tuple(python_paths), tuple(test_paths),
-        tuple(packages), import_graph, tuple(dependencies),
+        tuple(packages), import_graph, tuple(sorted(python_symbols)),
+        tuple(sorted(python_calls)), tuple(dependencies),
         tuple(sorted(findings, key=lambda x: (x.severity, x.kind, x.subject))),
         tuple(sorted(errors)), model_hash,
     )
