@@ -190,6 +190,12 @@ def execute_order(root: Path, order: WorkOrder, *, allow_commands: frozenset[tup
     if order.kind not in {"create_file", "replace_file"}:
         raise ProductionError(f"unsupported production action: {order.kind}")
     target = safe_target(root, order.path)
+    # Reject an unapproved verifier before any filesystem mutation. A BLOCKED
+    # receipt must never describe a change that was already applied.
+    if order.verify_command and order.verify_command not in allow_commands:
+        before = digest(target.read_bytes()) if target.is_file() else None
+        return WorkReceipt(order.work_id, "BLOCKED", order.path, before, None,
+                           "NOT_RUN", "verification command is not allowlisted")
     before = digest(target.read_bytes()) if target.is_file() else None
     if order.kind == "create_file":
         if target.exists():
@@ -216,9 +222,6 @@ def execute_order(root: Path, order: WorkOrder, *, allow_commands: frozenset[tup
         return WorkReceipt(order.work_id, "FAILED", order.path, before, after,
                            "FAIL", "post-write bytes differ from requested content")
     if order.verify_command:
-        if order.verify_command not in allow_commands:
-            return WorkReceipt(order.work_id, "BLOCKED", order.path, before, after,
-                               "NOT_RUN", "verification command is not allowlisted")
         completed = subprocess.run(list(order.verify_command), cwd=root, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    timeout=300, check=False)
@@ -272,7 +275,8 @@ def main() -> int:
     else:
         parser.error("choose --discover or --orders")
     print(json.dumps([asdict(item) for item in receipts], indent=2))
-    return 0 if receipts and all(item.status == "VERIFIED" for item in receipts) else 2
+    # An empty work queue is a successful no-op, not a failed production run.
+    return 0 if all(item.status == "VERIFIED" for item in receipts) else 2
 
 
 if __name__ == "__main__":
