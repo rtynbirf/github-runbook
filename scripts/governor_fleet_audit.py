@@ -49,22 +49,22 @@ def api_get(path: str) -> tuple[int, Any]:
         return 0, {"message": type(error).__name__}
 
 
-def discover_owned_repositories(get=api_get, owner: str = OWNER) -> tuple[list[dict[str, Any]], bool]:
-    """Enumerate all owned repositories; a failed page makes discovery incomplete."""
+def _collect_repositories(get, path: str, owner: str,
+                          extra_params: dict[str, str] | None = None
+                          ) -> tuple[dict[str, dict[str, Any]], bool]:
+    """Paginate a repository listing endpoint; a failed page marks it incomplete."""
     found: dict[str, dict[str, Any]] = {}
     page = 1
     while True:
-        query = urllib.parse.urlencode({
-            "affiliation": "owner",
-            "per_page": 100,
-            "page": page,
-        })
-        status, payload = get(f"/user/repos?{query}")
+        params = dict(extra_params or {})
+        params.update({"per_page": 100, "page": page})
+        query = urllib.parse.urlencode(params)
+        status, payload = get(f"{path}?{query}")
         if status != 200 or not isinstance(payload, list):
-            return sorted(found.values(), key=lambda item: item["full_name"]), False
+            return found, False
         for item in payload:
             if not isinstance(item, dict):
-                return sorted(found.values(), key=lambda row: row["full_name"]), False
+                return found, False
             owner_login = item.get("owner", {}).get("login")
             full_name = item.get("full_name")
             if owner_login == owner and isinstance(full_name, str):
@@ -72,7 +72,46 @@ def discover_owned_repositories(get=api_get, owner: str = OWNER) -> tuple[list[d
         if len(payload) < 100:
             break
         page += 1
-    return sorted(found.values(), key=lambda item: item["full_name"]), True
+    return found, True
+
+
+_last_discovery_mode = "unknown"
+
+
+def discover_owned_repositories(get=api_get, owner: str = OWNER) -> tuple[list[dict[str, Any]], bool]:
+    """Enumerate all owned repositories; a failed page makes discovery incomplete.
+
+    Owner-scoped enumeration (/user/repos?affiliation=owner) requires a user
+    PAT (GOVERNOR_READ_TOKEN). When the token is repository-scoped (e.g. the
+    built-in github.token, which authenticates as the installation bot), fall
+    back to public enumeration (/users/{owner}/repos). The fallback is honest:
+    discovery_complete stays False, because private repositories, if any,
+    would remain invisible; but evidence for every public repository is still
+    collected instead of aborting with nothing (see github-runbook#36).
+    """
+    # Distinguish a genuine owner token from an installation/bot token.
+    status, me = get("/user")
+    owner_scoped = (
+        status == 200
+        and isinstance(me, dict)
+        and me.get("login") == owner
+        and me.get("type") == "User"
+    )
+    global _last_discovery_mode
+    if owner_scoped:
+        _last_discovery_mode = "owner_scoped"
+        found, ok = _collect_repositories(get, "/user/repos", owner,
+                                          extra_params={"affiliation": "owner"})
+        if ok or found:
+            # Полный успех или частичные owner-данные (падение посреди
+            # пагинации) — они owner-верифицированы, публичный перебор не нужен.
+            return sorted(found.values(), key=lambda item: item["full_name"]), ok
+        # Первый же запрос запрещён (нет скопа) — публичный fallback.
+    _last_discovery_mode = "public_only"
+    found, ok = _collect_repositories(get, f"/users/{owner}/repos", owner)
+    # Public-only enumeration can never prove the absence of private
+    # repositories: honest incompleteness, full public evidence.
+    return sorted(found.values(), key=lambda item: item["full_name"]), False
 
 
 def jsonable(value: Any) -> Any:
@@ -118,6 +157,7 @@ def main() -> int:
         "owner": OWNER,
         "observed_at": observed_at,
         "discovery_complete": inventory_complete,
+        "discovery_mode": _last_discovery_mode,
         "repository_count": len(repositories),
         "repositories": [
             {
@@ -143,6 +183,7 @@ def main() -> int:
         "owner": OWNER,
         "observed_at": observed_at,
         "inventory_complete": inventory_complete,
+        "discovery_mode": _last_discovery_mode,
         "repository_count": len(repositories),
         "evidence_records": total,
         "evidence_status_counts": counts,
