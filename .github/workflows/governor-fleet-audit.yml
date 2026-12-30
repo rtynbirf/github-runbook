@@ -21,7 +21,10 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Capture fleet inventory and repository evidence
         env:
-          GITHUB_TOKEN: ${{ secrets.GOVERNOR_READ_TOKEN }}
+          # Fallback: без fine-grained PAT аудит продолжает работу встроенным
+          # токеном репо — публичная перечислялка + честный discovery_mode
+          # (см. github-runbook#36; owner-PAT по-прежнему даёт proof-of-completeness)
+          GITHUB_TOKEN: ${{ secrets.GOVERNOR_READ_TOKEN || github.token }}
           GITHUB_OWNER: rtynbirf
           GOVERNOR_OUTPUT: artifacts/governor
           GOVERNOR_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
