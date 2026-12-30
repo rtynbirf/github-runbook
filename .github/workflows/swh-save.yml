@@ -11,6 +11,10 @@ name: swh-save
 # фаза B — POST только для непокрытых, при исчерпании окна (429 после бэккофов)
 # ВЕЖЛИВО-РАНЯЯ остановка POST-фазы (не штормить); фаза C — coverage-строка ВСЕГДА.
 on:
+  schedule:
+    # пн 04:17 UTC — самоподдержка покрытия: SWH сам перекрауливает известные
+    # origins, но новые репо и форс-мажор лечит только свежая жатва
+    - cron: '17 4 * * 1'
   workflow_dispatch:
     inputs:
       mode:
@@ -52,7 +56,7 @@ jobs:
           python3 - <<'PY'
           import json, time, urllib.request, urllib.error, datetime
           USER='rtynbirf'
-          REPOS=[".github","H-PE11-PHOENIX","POLYMATH-ATLAS-GESTALT-CANON","agryp","cell-rs","cell-swarm","cell65-host","combain-v2","commons","domovenok","domovoy-tweaker","edinyy-svod","github-runbook","global-video-platforms-registry","karaoke-dream","language-through-the-ages","markitdown","neutral-browser","nous","os-forge","polimat-hub","polimat-task174","polymat-hive","polymath-atlas","polymath-atlas-v107","polymath-gen","polymath-multiagent","polymath-os","polymath-stckg-core","polymath-tools-atlas","red-thread-debt-audit","release-vault","rent-mechanism-q43","repo-doctrine","revo","rtynbirf","rtynbirf.github.io","runtime-protocol","ruvson-lyrics","ruvson-rse2","singulyar","singulyar-llm","task-graph-propagator","uace-pml","uace-polymat","universal-agent","voice-atlas-llm","web-evolution-1991-2026","windows-chronicle","yazyk-skvoz-epohi","rumu"]
+          REPOS=[".github","H-PE11-PHOENIX","POLYMATH-ATLAS-GESTALT-CANON","agryp","assembly-protocol","cell-rs","cell-swarm","cell65-host","code","combain-v2","commons","disciplina-myshleniya","dogovor","domovenok","domovoy","domovoy-ritual","domovoy-tweaker","door-zero","edinyy-svod","ekonomika","ekspozicii","factum","fond-host","free-man","genesis-v05","github-doctrine","github-runbook","global-practice-atlas","global-video-platforms-registry","hologram","index","inv-automat","invariant-manifest","karaoke-dream","karta","kb","khozyain","khozyain-mirror","language-through-the-ages","lean-canon","lex-domus","lex-naturae","lfs-core","linguistic-code","markitdown","meta","meta-layer-kit","mirror-vault","nemoy-svidetel","neutral-browser","noosetka","nous","os-forge","phoenix-engine","pid-integrity","polimat-hub","polimat-task174","polymat-hive","polymath-atlas","polymath-atlas-v107","polymath-core","polymath-gen","polymath-multiagent","polymath-os","polymath-stckg-core","polymath-tools-atlas","protochelovek","red-thread-debt-audit","release-vault","relomat","rent-mechanism-q43","repo-doctrine","repo-seed","revo","rtynbirf","rtynbirf.github.io","rumu","runtime-protocol","ruvson","ruvson-lyrics","ruvson-rse2","singulyar","singulyar-a0-audit","singulyar-llm","svobodny-dom","task-graph-propagator","uace","uace-pml","uace-polymat","universal-agent","voice-atlas-llm","web-evolution-1991-2026","windows-chronicle","witness-protocol","yazyk-skvoz-epohi"]
           BASE='https://archive.softwareheritage.org/api/1/origin/save'
           UA='rtynbirf-hive-harvest/1.0 (audit P-28 polimat-hub#46)'
           def call(url, method='GET'):
@@ -133,7 +137,7 @@ jobs:
           python3 - <<'PY'
           import json, time, urllib.request, urllib.error, datetime
           USER='rtynbirf'
-          REPOS=[".github","H-PE11-PHOENIX","POLYMATH-ATLAS-GESTALT-CANON","agryp","cell-rs","cell-swarm","cell65-host","combain-v2","commons","domovenok","domovoy-tweaker","edinyy-svod","github-runbook","global-video-platforms-registry","karaoke-dream","language-through-the-ages","markitdown","neutral-browser","nous","os-forge","polimat-hub","polimat-task174","polymat-hive","polymath-atlas","polymath-atlas-v107","polymath-gen","polymath-multiagent","polymath-os","polymath-stckg-core","polymath-tools-atlas","red-thread-debt-audit","release-vault","rent-mechanism-q43","repo-doctrine","revo","rtynbirf","rtynbirf.github.io","runtime-protocol","ruvson-lyrics","ruvson-rse2","singulyar","singulyar-llm","task-graph-propagator","uace-pml","uace-polymat","universal-agent","voice-atlas-llm","web-evolution-1991-2026","windows-chronicle","yazyk-skvoz-epohi","rumu"]
+          REPOS=[".github","H-PE11-PHOENIX","POLYMATH-ATLAS-GESTALT-CANON","agryp","assembly-protocol","cell-rs","cell-swarm","cell65-host","code","combain-v2","commons","disciplina-myshleniya","dogovor","domovenok","domovoy","domovoy-ritual","domovoy-tweaker","door-zero","edinyy-svod","ekonomika","ekspozicii","factum","fond-host","free-man","genesis-v05","github-doctrine","github-runbook","global-practice-atlas","global-video-platforms-registry","hologram","index","inv-automat","invariant-manifest","karaoke-dream","karta","kb","khozyain","khozyain-mirror","language-through-the-ages","lean-canon","lex-domus","lex-naturae","lfs-core","linguistic-code","markitdown","meta","meta-layer-kit","mirror-vault","nemoy-svidetel","neutral-browser","noosetka","nous","os-forge","phoenix-engine","pid-integrity","polimat-hub","polimat-task174","polymat-hive","polymath-atlas","polymath-atlas-v107","polymath-core","polymath-gen","polymath-multiagent","polymath-os","polymath-stckg-core","polymath-tools-atlas","protochelovek","red-thread-debt-audit","release-vault","relomat","rent-mechanism-q43","repo-doctrine","repo-seed","revo","rtynbirf","rtynbirf.github.io","rumu","runtime-protocol","ruvson","ruvson-lyrics","ruvson-rse2","singulyar","singulyar-a0-audit","singulyar-llm","svobodny-dom","task-graph-propagator","uace","uace-pml","uace-polymat","universal-agent","voice-atlas-llm","web-evolution-1991-2026","windows-chronicle","witness-protocol","yazyk-skvoz-epohi"]
           SWH='https://archive.softwareheritage.org/api/1/origin/save/git/url/'
           BACKOFFS=[30,60,120]
           results=[]
