@@ -256,7 +256,7 @@ class GitHubReadOnlyAdapter:
         evidence.extend([
             add("branch_protection_enabled", protection_enabled,
                 f"{repo_path}/branches/{quote(branch or '', safe='')}/protection",
-                protection_status in (200, 404) and stable_ref),
+                protection_status == 200 and stable_ref),
             add("ruleset_deletion_guard", deletion_guard,
                 f"{repo_path}/rulesets", ruleset_status == 200
                 and rulesets_complete and deletion_guard is not None and stable_ref),

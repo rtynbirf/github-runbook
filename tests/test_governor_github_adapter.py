@@ -89,9 +89,9 @@ class GitHubAdapterTests(unittest.TestCase):
         self.assertEqual(result["workflow_count"].status, EvidenceStatus.OBSERVED)
         self.assertEqual(result["ruleset_deletion_guard"].value, True)
         self.assertEqual(result["ruleset_non_fast_forward_guard"].value, True)
-        # 404 on protection is treated as complete observation with value None
-        # (code does not infer "unprotected" from 404).
-        self.assertEqual(result["branch_protection_enabled"].status, EvidenceStatus.OBSERVED)
+        # 404 is ambiguous across GitHub permission and resource visibility
+        # boundaries; it must remain UNKNOWN rather than claim no protection.
+        self.assertEqual(result["branch_protection_enabled"].status, EvidenceStatus.UNKNOWN)
         self.assertIsNone(result["branch_protection_enabled"].value)
 
     def test_forbidden_ruleset_scan_is_unknown_not_unprotected(self):
