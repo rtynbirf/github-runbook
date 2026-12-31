@@ -1,0 +1,74 @@
+import base64
+import hashlib
+import unittest
+
+from scripts.governor_github_pr_executor import GitHubPullRequestExecutor
+from scripts.governor_work_producer import WorkOrder
+
+
+class PullRequestExecutorTests(unittest.TestCase):
+    def make_order(self, **changes):
+        values = dict(work_id="abcdef0123456789abcdef01", subject="Repair verified behavior",
+                      kind="replace_file", path="src/module.py", content="VALUE = 2\n",
+                      rationale="Regression evidence", expected_sha256=hashlib.sha256(b"VALUE = 1\n").hexdigest())
+        values.update(changes)
+        return WorkOrder(**values)
+
+    def test_creates_branch_commit_and_unmerged_pr_after_exact_precondition(self):
+        calls = []
+        def get(path):
+            calls.append(("GET", path))
+            if "/git/ref/" in path:
+                return 200, {"object": {"sha": "a" * 40}}
+            return 200, {"sha": "b" * 40, "encoding": "base64",
+                         "content": base64.b64encode(b"VALUE = 1\n").decode()}
+        def post(path, body):
+            calls.append(("POST", path, body))
+            if path.endswith("/git/refs"):
+                return 201, {"ref": body["ref"]}
+            return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73"}
+        def put(path, body):
+            calls.append(("PUT", path, body))
+            return 200, {"commit": {"sha": "c" * 40}}
+        receipt = GitHubPullRequestExecutor("acme/demo", get, post, put).execute_replace(self.make_order())
+        self.assertEqual(receipt.status, "PR_OPENED")
+        self.assertEqual(receipt.pull_number, 73)
+        self.assertEqual(receipt.base_sha, "a" * 40)
+        self.assertEqual(receipt.after_sha, "c" * 40)
+        self.assertEqual([x[0] for x in calls], ["GET", "GET", "POST", "PUT", "POST"])
+        self.assertEqual(calls[-1][2]["base"], "main")
+
+    def test_precondition_mismatch_does_not_create_branch(self):
+        posts = []
+        def get(path):
+            if "/git/ref/" in path:
+                return 200, {"object": {"sha": "a" * 40}}
+            return 200, {"sha": "b" * 40, "encoding": "base64",
+                         "content": base64.b64encode(b"concurrent edit").decode()}
+        receipt = GitHubPullRequestExecutor("acme/demo", get,
+            lambda p,b: posts.append((p,b)) or (201,{}),
+            lambda p,b: (200,{})).execute_replace(self.make_order())
+        self.assertEqual(receipt.status, "BLOCKED")
+        self.assertEqual(posts, [])
+
+    def test_create_file_and_missing_precondition_are_blocked(self):
+        executor = GitHubPullRequestExecutor("acme/demo", lambda p:(200,{}),
+                                              lambda p,b:(201,{}), lambda p,b:(200,{}))
+        self.assertEqual(executor.execute_replace(self.make_order(kind="create_file")).status, "BLOCKED")
+        self.assertEqual(executor.execute_replace(self.make_order(expected_sha256=None)).status, "BLOCKED")
+
+    def test_unconfirmed_branch_creation_stops_before_file_write(self):
+        writes = []
+        executor = GitHubPullRequestExecutor(
+            "acme/demo",
+            lambda p: (200, {"object":{"sha":"a"*40}}) if "/git/ref/" in p else
+                      (200, {"sha":"b"*40,"encoding":"base64","content":base64.b64encode(b"VALUE = 1\n").decode()}),
+            lambda p,b: (403, {}),
+            lambda p,b: writes.append((p,b)) or (200, {}),
+        )
+        self.assertEqual(executor.execute_replace(self.make_order()).status, "UNKNOWN")
+        self.assertEqual(writes, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
