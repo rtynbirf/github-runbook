@@ -23,6 +23,7 @@ ApiPost = Callable[[str, Mapping[str, Any]], tuple[int, Any]]
 ApiPut = Callable[[str, Mapping[str, Any]], tuple[int, Any]]
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
+_WORK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,9 @@ class GitHubPullRequestExecutor:
         self.base = "/repos/" + "/".join(quote(part, safe="") for part in parts)
 
     def execute_replace(self, order: WorkOrder, *, base_branch: str = "main") -> PullRequestReceipt:
+        if not isinstance(order.work_id, str) or not _WORK_ID.fullmatch(order.work_id):
+            return PullRequestReceipt(str(getattr(order, "work_id", "")), "BLOCKED", None, None, None, None,
+                                      None, None, "invalid work-order identifier")
         if order.kind != "replace_file":
             return PullRequestReceipt(order.work_id, "BLOCKED", None, None, None, None,
                                       None, None, "only replace_file work orders are supported")
@@ -96,7 +100,10 @@ class GitHubPullRequestExecutor:
             f"{self.base}/git/refs",
             {"ref": f"refs/heads/{branch}", "sha": base_sha},
         )
-        if create_status != 201 or not isinstance(created_ref, dict):
+        created_sha = created_ref.get("object", {}).get("sha") if isinstance(created_ref, dict) else None
+        created_name = created_ref.get("ref") if isinstance(created_ref, dict) else None
+        if (create_status != 201 or created_sha != base_sha
+                or created_name != f"refs/heads/{branch}"):
             return PullRequestReceipt(order.work_id, "UNKNOWN", branch, base_sha, before_sha, None,
                                       None, None, f"branch creation not confirmed (HTTP {create_status})")
 
