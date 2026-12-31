@@ -1,4 +1,5 @@
 # 04. Безопасность: Dependabot, secret scanning, гигиена токенов · режим: СДЕЛАТЬ
+> Доверие: Dependabot alerts и security fixes — ✅ live (A-12, A-13); secret scanning по планам — 🔎 (B-4); гигиена токенов — ⚠️ доктрина аккаунта.
 
 ## Dependabot alerts и автоматические исправления
 
