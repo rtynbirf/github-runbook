@@ -101,7 +101,7 @@ class GitHubPullRequestExecutor:
             return PullRequestReceipt(order.work_id, "BLOCKED", None, base_sha, before_sha, None,
                                       None, None, "target SHA-256 precondition mismatch")
 
-        branch = f"governor/work-{order.work_id[:24]}-{base_sha[:8]}"
+        branch = f"governor/work-{order.work_id}-{base_sha[:8]}"
         create_status, created_ref = self.api_post(
             f"{self.base}/git/refs",
             {"ref": f"refs/heads/{branch}", "sha": base_sha},
