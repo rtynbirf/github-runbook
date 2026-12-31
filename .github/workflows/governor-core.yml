@@ -1,6 +1,8 @@
 name: governor-core
 
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - "scripts/governor_core.py"
@@ -49,7 +51,7 @@ jobs:
           test -s README.md
           for f in 01-sozdanie-repo.md 02-flagi-settings.md 03-vetki-i-zashchita.md 04-bezopasnost.md 05-api-shpargalka.md 06-poryadok-i-backapy.md 07-organizm-avtonomnost.md SOURCES.md; do
             test -s "$f" || { echo "MISSING_OR_EMPTY: $f"; exit 1; }
-            grep -Fq "`$f`" README.md || { echo "README_LINK_MISSING: $f"; exit 1; }
+            grep -Fq "$f" README.md || { echo "README_LINK_MISSING: $f"; exit 1; }
           done
           grep -q 'A-01' SOURCES.md
       - name: Compile Python source and tests
