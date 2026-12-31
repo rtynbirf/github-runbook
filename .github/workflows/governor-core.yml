@@ -12,6 +12,9 @@ on:
       - "docs/GOVERNOR-EXECUTION-CONTRACT.md"
       - ".github/workflows/governor-fleet-audit.yml"
       - ".github/workflows/governor-core.yml"
+      - "README.md"
+      - "0[1-7]-*.md"
+      - "SOURCES.md"
   workflow_dispatch:
 
 permissions:
@@ -31,3 +34,25 @@ jobs:
         run: python3 -m py_compile scripts/governor_core.py scripts/governor_github_adapter.py scripts/governor_fleet_audit.py tests/test_governor_core.py tests/test_governor_github_adapter.py tests/test_governor_fleet_audit.py
       - name: Unit tests
         run: python3 -m unittest discover -s tests -p 'test_governor_*.py' -v
+
+  runbook-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Verify runbook chapters and source ledger
+        run: |
+          set -euo pipefail
+          test -s README.md
+          for f in 01-sozdanie-repo.md 02-flagi-settings.md 03-vetki-i-zashchita.md 04-bezopasnost.md 05-api-shpargalka.md 06-poryadok-i-backapy.md 07-organizm-avtonomnost.md SOURCES.md; do
+            test -s "$f" || { echo "MISSING_OR_EMPTY: $f"; exit 1; }
+            grep -Fq "`$f`" README.md || { echo "README_LINK_MISSING: $f"; exit 1; }
+          done
+          grep -q 'A-01' SOURCES.md
+      - name: Compile Python source and tests
+        run: python -m compileall -q scripts tests
+      - name: Run repository test suite
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
