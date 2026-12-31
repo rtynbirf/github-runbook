@@ -57,8 +57,14 @@ class GitHubPullRequestExecutor:
         if order.kind != "replace_file":
             return PullRequestReceipt(order.work_id, "BLOCKED", None, None, None, None,
                                       None, None, "only replace_file work orders are supported")
+        if (not isinstance(order.path, str) or not order.path or "\\" in order.path
+                or order.path.startswith("/")
+                or any(part in {"", ".", ".."} for part in order.path.split("/"))
+                or any(ord(char) < 32 or ord(char) == 127 for char in order.path)):
+            return PullRequestReceipt(order.work_id, "BLOCKED", None, None, None, None,
+                                      None, None, "unsafe target path")
         relative = PurePosixPath(order.path)
-        if relative.is_absolute() or not relative.parts or any(part in {"", ".", ".."} for part in relative.parts):
+        if relative.is_absolute() or not relative.parts:
             return PullRequestReceipt(order.work_id, "BLOCKED", None, None, None, None,
                                       None, None, "unsafe target path")
         if not order.expected_sha256 or not _DIGEST.fullmatch(order.expected_sha256):
@@ -118,6 +124,27 @@ class GitHubPullRequestExecutor:
         if not isinstance(after_sha, str) or not _SHA.fullmatch(after_sha):
             return PullRequestReceipt(order.work_id, "UNKNOWN", branch, base_sha, before_sha, None,
                                       None, None, f"file commit not confirmed (HTTP {put_status})")
+
+        # Read the branch back before opening a PR. A commit response alone does
+        # not prove that the requested replacement bytes are present at the target.
+        verify_status, verified_file = self.api_get(
+            f"{self.base}/contents/{path}?ref={quote(branch, safe='')}"
+        )
+        verified_content = verified_file.get("content") if isinstance(verified_file, dict) else None
+        verified_encoding = verified_file.get("encoding") if isinstance(verified_file, dict) else None
+        try:
+            actual_bytes = (
+                base64.b64decode("".join(verified_content.split()), validate=True)
+                if verify_status == 200 and verified_encoding == "base64"
+                and isinstance(verified_content, str) else None
+            )
+        except (ValueError, TypeError):
+            actual_bytes = None
+        expected_bytes = order.content.encode("utf-8")
+        if actual_bytes != expected_bytes:
+            return PullRequestReceipt(order.work_id, "UNKNOWN", branch, base_sha, before_sha,
+                                      after_sha, None, None,
+                                      f"post-write content verification failed (HTTP {verify_status})")
 
         pr_status, pr = self.api_post(
             f"{self.base}/pulls",
