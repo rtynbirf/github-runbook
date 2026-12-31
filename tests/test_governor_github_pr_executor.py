@@ -25,7 +25,7 @@ class PullRequestExecutorTests(unittest.TestCase):
         def post(path, body):
             calls.append(("POST", path, body))
             if path.endswith("/git/refs"):
-                return 201, {"ref": body["ref"]}
+                return 201, {"ref": body["ref"], "object": {"sha": "a" * 40}}
             return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73", "head": {"sha": "c" * 40}, "base": {"ref": "main"}}
         def put(path, body):
             calls.append(("PUT", path, body))
@@ -46,13 +46,38 @@ class PullRequestExecutorTests(unittest.TestCase):
                          "content": base64.b64encode(b"VALUE = 1\n").decode()}
         def post(path, body):
             if path.endswith("/git/refs"):
-                return 201, {"ref": body["ref"]}
+                return 201, {"ref": body["ref"], "object": {"sha": "a" * 40}}
             return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73",
                          "head": {"sha": "d" * 40}, "base": {"ref": "main"}}
         receipt = GitHubPullRequestExecutor("acme/demo", get, post,
             lambda p,b: (200, {"commit": {"sha": "c" * 40}})).execute_replace(self.make_order())
         self.assertEqual(receipt.status, "UNKNOWN")
         self.assertIsNone(receipt.pull_number)
+
+    def test_invalid_work_order_id_is_blocked_before_api_calls(self):
+        calls = []
+        executor = GitHubPullRequestExecutor("acme/demo", lambda p: calls.append(p) or (200, {}),
+                                              lambda p,b: (201, {}), lambda p,b: (200, {}))
+        receipt = executor.execute_replace(self.make_order(work_id="../malicious"))
+        self.assertEqual(receipt.status, "BLOCKED")
+        self.assertEqual(calls, [])
+
+    def test_branch_ref_must_match_expected_name_and_base_sha(self):
+        calls = []
+        def get(path):
+            if "/git/ref/" in path:
+                return 200, {"object": {"sha": "a" * 40}}
+            return 200, {"sha": "b" * 40, "encoding": "base64",
+                         "content": base64.b64encode(b"VALUE = 1\\n").decode()}
+        def post(path, body):
+            calls.append(path)
+            if path.endswith("/git/refs"):
+                return 201, {"ref": body["ref"], "object": {"sha": "d" * 40}}
+            return 201, {}
+        receipt = GitHubPullRequestExecutor("acme/demo", get, post,
+            lambda p,b: (200, {})).execute_replace(self.make_order())
+        self.assertEqual(receipt.status, "UNKNOWN")
+        self.assertEqual(len(calls), 1)
 
     def test_precondition_mismatch_does_not_create_branch(self):
         posts = []
