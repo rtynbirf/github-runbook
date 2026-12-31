@@ -57,6 +57,14 @@ class PullRequestExecutorTests(unittest.TestCase):
         self.assertEqual(executor.execute_replace(self.make_order(kind="create_file")).status, "BLOCKED")
         self.assertEqual(executor.execute_replace(self.make_order(expected_sha256=None)).status, "BLOCKED")
 
+    def test_path_traversal_is_blocked_before_api_calls(self):
+        calls = []
+        executor = GitHubPullRequestExecutor("acme/demo", lambda p: calls.append(p) or (200, {}),
+                                              lambda p,b: (201, {}), lambda p,b: (200, {}))
+        receipt = executor.execute_replace(self.make_order(path="../outside.py"))
+        self.assertEqual(receipt.status, "BLOCKED")
+        self.assertEqual(calls, [])
+
     def test_unconfirmed_branch_creation_stops_before_file_write(self):
         writes = []
         executor = GitHubPullRequestExecutor(
