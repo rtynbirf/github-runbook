@@ -27,7 +27,7 @@ class PullRequestExecutorTests(unittest.TestCase):
             calls.append(("POST", path, body))
             if path.endswith("/git/refs"):
                 return 201, {"ref": body["ref"], "object": {"sha": "a" * 40}}
-            return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73", "head": {"sha": "c" * 40}, "base": {"ref": "main"}}
+            return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73", "head": {"sha": "c" * 40}, "base": {"ref": "main", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
         def put(path, body):
             calls.append(("PUT", path, body))
             return 200, {"commit": {"sha": "c" * 40}}
@@ -50,7 +50,23 @@ class PullRequestExecutorTests(unittest.TestCase):
             if path.endswith("/git/refs"):
                 return 201, {"ref": body["ref"], "object": {"sha": "a" * 40}}
             return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73",
-                         "head": {"sha": "d" * 40}, "base": {"ref": "main"}}
+                         "head": {"sha": "d" * 40}, "base": {"ref": "main", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+        receipt = GitHubPullRequestExecutor("acme/demo", get, post,
+            lambda p,b: (200, {"commit": {"sha": "c" * 40}})).execute_replace(self.make_order())
+        self.assertEqual(receipt.status, "UNKNOWN")
+        self.assertIsNone(receipt.pull_number)
+
+    def test_pr_with_unexpected_base_sha_is_not_accepted(self):
+        def get(path):
+            if "/git/ref/" in path:
+                return 200, {"object": {"sha": "a" * 40}}
+            return 200, {"sha": "b" * 40, "encoding": "base64",
+                         "content": base64.b64encode(b"VALUE = 1\\n").decode()}
+        def post(path, body):
+            if path.endswith("/git/refs"):
+                return 201, {"ref": body["ref"], "object": {"sha": "a" * 40}}
+            return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73",
+                         "head": {"sha": "c" * 40}, "base": {"ref": "main", "sha": "d" * 40}}
         receipt = GitHubPullRequestExecutor("acme/demo", get, post,
             lambda p,b: (200, {"commit": {"sha": "c" * 40}})).execute_replace(self.make_order())
         self.assertEqual(receipt.status, "UNKNOWN")
@@ -99,7 +115,7 @@ class PullRequestExecutorTests(unittest.TestCase):
             if path.endswith("/git/refs"):
                 return 201, {"ref": body["ref"], "object": {"sha": "a" * 40}}
             return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73",
-                         "head": {"sha": "c" * 40}, "base": {"ref": "main"}}
+                         "head": {"sha": "c" * 40}, "base": {"ref": "main", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
         receipt = GitHubPullRequestExecutor("acme/demo", get, post,
             lambda p,b: (200, {"commit": {"sha": "c" * 40}})).execute_replace(self.make_order())
         self.assertEqual(receipt.status, "UNKNOWN")
