@@ -83,7 +83,7 @@ class GitHubPullRequestExecutor:
             return PullRequestReceipt(order.work_id, "UNKNOWN", None, base_sha, before_sha, None,
                                       None, None, "target content is not available as base64")
         try:
-            original = base64.b64decode(encoded, validate=False)
+            original = base64.b64decode("".join(encoded.split()), validate=True)
         except (ValueError, TypeError):
             return PullRequestReceipt(order.work_id, "UNKNOWN", None, base_sha, before_sha, None,
                                       None, None, "target content could not be decoded")
@@ -126,9 +126,13 @@ class GitHubPullRequestExecutor:
         )
         number = pr.get("number") if isinstance(pr, dict) else None
         url = pr.get("html_url") if isinstance(pr, dict) else None
-        if pr_status != 201 or not isinstance(number, int) or not isinstance(url, str):
+        pr_head = pr.get("head", {}).get("sha") if isinstance(pr, dict) else None
+        pr_base = pr.get("base", {}).get("ref") if isinstance(pr, dict) else None
+        if (pr_status != 201 or not isinstance(number, int) or not isinstance(url, str)
+                or pr_head != after_sha or pr_base != base_branch):
             return PullRequestReceipt(order.work_id, "UNKNOWN", branch, base_sha, before_sha,
-                                      after_sha, None, None, f"PR creation not confirmed (HTTP {pr_status})")
+                                      after_sha, None, None,
+                                      f"PR creation or head/base verification not confirmed (HTTP {pr_status})")
         return PullRequestReceipt(order.work_id, "PR_OPENED", branch, base_sha, before_sha,
                                   after_sha, number, url,
                                   "isolated branch and PR created; independent CI/review still required")
