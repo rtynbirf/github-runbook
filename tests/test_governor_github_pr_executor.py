@@ -79,6 +79,41 @@ class PullRequestExecutorTests(unittest.TestCase):
         self.assertEqual(receipt.status, "UNKNOWN")
         self.assertEqual(len(calls), 1)
 
+    def test_post_write_content_mismatch_does_not_open_pr(self):
+        post_calls = []
+        get_count = 0
+        def get(path):
+            nonlocal get_count
+            get_count += 1
+            if "/git/ref/" in path:
+                return 200, {"object": {"sha": "a" * 40}}
+            if get_count == 2:
+                return 200, {"sha": "b" * 40, "encoding": "base64",
+                             "content": base64.b64encode(b"VALUE = 1\\n").decode()}
+            return 200, {"sha": "e" * 40, "encoding": "base64",
+                         "content": base64.b64encode(b"UNEXPECTED = 9\\n").decode()}
+        def post(path, body):
+            post_calls.append(path)
+            if path.endswith("/git/refs"):
+                return 201, {"ref": body["ref"], "object": {"sha": "a" * 40}}
+            return 201, {"number": 73, "html_url": "https://github.com/acme/demo/pull/73",
+                         "head": {"sha": "c" * 40}, "base": {"ref": "main"}}
+        receipt = GitHubPullRequestExecutor("acme/demo", get, post,
+            lambda p,b: (200, {"commit": {"sha": "c" * 40}})).execute_replace(self.make_order())
+        self.assertEqual(receipt.status, "UNKNOWN")
+        self.assertIsNone(receipt.pull_number)
+        self.assertEqual(len(post_calls), 1)  # branch only; no PR opened
+
+    def test_noncanonical_paths_are_blocked_before_api_calls(self):
+        for path in ("src//module.py", "src/./module.py", "src\\module.py", "src/../module.py"):
+            calls = []
+            executor = GitHubPullRequestExecutor("acme/demo",
+                lambda p: calls.append(p) or (200, {}), lambda p,b: (201, {}),
+                lambda p,b: (200, {}))
+            receipt = executor.execute_replace(self.make_order(path=path))
+            self.assertEqual(receipt.status, "BLOCKED", path)
+            self.assertEqual(calls, [], path)
+
     def test_precondition_mismatch_does_not_create_branch(self):
         posts = []
         def get(path):
