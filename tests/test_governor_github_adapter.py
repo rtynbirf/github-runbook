@@ -23,12 +23,16 @@ def workflow_payload(text):
 
 class FakeGitHub:
     def __init__(self, *, ruleset_status=200, branch_protection_status=404,
-                 move_ref=False, workflows_status=200, rulesets=None):
+                 move_ref=False, workflows_status=200, rulesets=None,
+                 tree_status=404, tree_truncated=False, tree_paths=None):
         self.ruleset_status = ruleset_status
         self.branch_protection_status = branch_protection_status
         self.move_ref = move_ref
         self.workflows_status = workflows_status
         self.rulesets = rulesets or []
+        self.tree_status = tree_status
+        self.tree_truncated = tree_truncated
+        self.tree_paths = tree_paths or []
         self.ref_calls = 0
 
     def get(self, path):
@@ -47,6 +51,10 @@ class FakeGitHub:
                 "type": "file", "name": "ci.yml",
                 "path": ".github/workflows/ci.yml",
             }]
+        if "/git/trees/" in path:
+            if self.tree_status != 200:
+                return self.tree_status, {}
+            return 200, {"truncated": self.tree_truncated, "tree": self.tree_paths}
         if path.startswith("/repos/rtynbirf/demo/contents/.github/workflows/"):
             return 200, workflow_payload(
                 "name: ci\npermissions:\n  contents: read\njobs:\n"
@@ -111,10 +119,35 @@ class GitHubAdapterTests(unittest.TestCase):
         self.assertEqual(result["ruleset_deletion_guard"].status, EvidenceStatus.UNKNOWN)
         self.assertIsNone(result["ruleset_deletion_guard"].value)
 
-    def test_missing_workflows_directory_is_unknown_not_empty(self):
-        fake = FakeGitHub(workflows_status=404)
+    def test_missing_workflows_directory_is_observed_empty_when_tree_proves_absence(self):
+        fake = FakeGitHub(
+            workflows_status=404,
+            tree_status=200,
+            tree_paths=[{"path": "README.md", "type": "blob"}],
+        )
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.OBSERVED)
+        self.assertEqual(result["workflow_count"].value, 0)
+        self.assertEqual(result["mutable_uses_count"].value, 0)
+        self.assertEqual(result["workflow_permissions_missing_count"].value, 0)
+        self.assertEqual(result["pull_request_target_count"].value, 0)
+
+    def test_missing_workflows_directory_remains_unknown_when_tree_is_inaccessible(self):
+        fake = FakeGitHub(workflows_status=404, tree_status=403)
         result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
         self.assertEqual(result["workflow_count"].status, EvidenceStatus.UNKNOWN)
+        self.assertIsNone(result["workflow_count"].value)
+
+    def test_missing_workflows_directory_remains_unknown_when_tree_is_truncated(self):
+        fake = FakeGitHub(
+            workflows_status=404,
+            tree_status=200,
+            tree_truncated=True,
+            tree_paths=[{"path": "README.md", "type": "blob"}],
+        )
+        result = by_key(GitHubReadOnlyAdapter(fake.get).collect_repo("rtynbirf/demo"))
+        self.assertEqual(result["workflow_count"].status, EvidenceStatus.UNKNOWN)
+        self.assertIsNone(result["workflow_count"].value)
 
     def test_moving_branch_ref_invalidates_branch_bound_evidence(self):
         fake = FakeGitHub(move_ref=True)

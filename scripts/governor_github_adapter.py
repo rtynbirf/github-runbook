@@ -122,6 +122,30 @@ class GitHubReadOnlyAdapter:
                     and item.get("type") == "file"
                 ]
                 workflow_complete = True
+            elif workflow_status == 404:
+                # A missing Contents directory is ambiguous by itself. A complete,
+                # SHA-pinned recursive tree can prove that no workflow YAML files
+                # exist. Truncated or inaccessible trees remain UNKNOWN.
+                tree_status, tree_data = self._get(
+                    f"{repo_path}/git/trees/{before_sha}?recursive=1"
+                )
+                if (
+                    tree_status == 200
+                    and isinstance(tree_data, dict)
+                    and tree_data.get("truncated") is False
+                    and isinstance(tree_data.get("tree"), list)
+                ):
+                    workflow_paths = [
+                        item for item in tree_data["tree"]
+                        if isinstance(item, dict)
+                        and item.get("type") == "blob"
+                        and isinstance(item.get("path"), str)
+                        and item["path"].startswith(".github/workflows/")
+                        and item["path"].endswith((".yml", ".yaml"))
+                    ]
+                    if not workflow_paths:
+                        workflow_complete = True
+            if workflow_complete:
                 for item in workflow_items:
                     path = item.get("path")
                     if not path:
