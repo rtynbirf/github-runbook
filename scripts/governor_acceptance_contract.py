@@ -85,6 +85,15 @@ def build_acceptance_contract(order: PlannedWorkOrder, *, model_sha256: str,
 def execute_acceptance_contract(contract: AcceptanceContract, repository_root: Path,
                                 *, timeout_seconds: int = 300) -> VerificationReceipt:
     root = repository_root.resolve()
+    if contract.framework not in {"pytest", "unittest"}:
+        return VerificationReceipt("BLOCKED", contract.work_id, contract.finding_id,
+            contract.model_sha256, None, (), None, None,
+            "unsupported test framework in executable contract")
+    if (not contract.test_paths or len(set(contract.test_paths)) != len(contract.test_paths)
+            or not contract.acceptance_criteria or timeout_seconds < 1):
+        return VerificationReceipt("BLOCKED", contract.work_id, contract.finding_id,
+            contract.model_sha256, None, (), None, None,
+            "contract paths, acceptance criteria, or timeout are invalid")
     before = understand_repository(root)
     if before.scan_status != "COMPLETE" or before.model_sha256 != contract.model_sha256:
         return VerificationReceipt("UNKNOWN", contract.work_id, contract.finding_id,
@@ -105,7 +114,13 @@ def execute_acceptance_contract(contract: AcceptanceContract, repository_root: P
         run = subprocess.run(command, cwd=root, capture_output=True, text=True,
                              timeout=timeout_seconds, check=False, shell=False)
     except subprocess.TimeoutExpired as exc:
-        output = (exc.stdout or "") + (exc.stderr or "")
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        output = stdout + stderr
         return VerificationReceipt("UNKNOWN", contract.work_id, contract.finding_id,
             before.model_sha256, None, command, None,
             hashlib.sha256(output.encode()).hexdigest(), "test execution timed out")
@@ -119,7 +134,8 @@ def execute_acceptance_contract(contract: AcceptanceContract, repository_root: P
     elif run.returncode != 0:
         status, reason = "FAIL", "regression test command returned non-zero"
     else:
-        status, reason = "PASS", "declared regression tests executed; repository model unchanged"
+        status, reason = "PASS", ("declared regression tests executed; repository model unchanged; "
+                                  "free-text acceptance criteria are recorded, not semantically evaluated")
     return VerificationReceipt(status, contract.work_id, contract.finding_id,
         before.model_sha256, after.model_sha256, command, run.returncode,
         output_sha, reason)
