@@ -8,6 +8,7 @@ on:
       - "scripts/governor_core.py"
       - "scripts/governor_github_adapter.py"
       - "scripts/governor_github_work_orders.py"
+      - "scripts/governor_github_cycle.py"
       - "scripts/governor_fleet_audit.py"
       - "scripts/governor_repository_understanding.py"
       - "scripts/governor_work_producer.py"
@@ -16,6 +17,7 @@ on:
       - "tests/test_governor_core.py"
       - "tests/test_governor_github_adapter.py"
       - "tests/test_governor_github_work_orders.py"
+      - "tests/test_governor_github_cycle.py"
       - "tests/test_governor_fleet_audit.py"
       - "tests/test_governor_repository_understanding.py"
       - "tests/test_governor_work_producer.py"
@@ -44,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Compile
-        run: python3 -m py_compile scripts/governor_core.py scripts/governor_github_adapter.py scripts/governor_github_work_orders.py scripts/governor_fleet_audit.py tests/test_governor_core.py tests/test_governor_github_adapter.py tests/test_governor_github_work_orders.py tests/test_governor_fleet_audit.py
+        run: python3 -m py_compile scripts/governor_core.py scripts/governor_github_adapter.py scripts/governor_github_work_orders.py scripts/governor_github_cycle.py scripts/governor_fleet_audit.py tests/test_governor_core.py tests/test_governor_github_adapter.py tests/test_governor_github_work_orders.py tests/test_governor_github_cycle.py tests/test_governor_fleet_audit.py
       - name: Unit tests
         run: python3 -m unittest discover -s tests -p 'test_governor_*.py' -v
 
