@@ -35,6 +35,7 @@ class PullRequestExecutorTests(unittest.TestCase):
         self.assertEqual(receipt.status, "PR_OPENED")
         self.assertEqual(receipt.pull_number, 73)
         self.assertEqual(receipt.base_sha, "a" * 40)
+        self.assertEqual(receipt.branch, "governor/work-abcdef0123456789abcdef01-" + "a" * 8)
         self.assertEqual(receipt.after_sha, "c" * 40)
         self.assertEqual([x[0] for x in calls], ["GET", "GET", "POST", "PUT", "GET", "POST"])
         self.assertEqual(calls[-1][2]["base"], "main")
