@@ -45,6 +45,8 @@ class WorkPlannerTests(unittest.TestCase):
 
     def test_low_confidence_finding_is_not_promoted(self):
         (self.root / "engine.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "test_other.py").write_text("def test_other(): pass\\n", encoding="utf-8")
         model = understand_repository(self.root)
         low = next(x for x in model.findings if x.confidence == "LOW")
         order = plan_findings([low], scan_status="COMPLETE",
