@@ -15,7 +15,7 @@ class WorkPlannerTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_creates_evidence_bound_non_executable_orders(self):
-        (self.root / "engine.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (self.root / "engine.py").write_text("VALUE = 1\n", encoding="utf-8")
         model = understand_repository(self.root)
         orders = plan_findings(model.findings, scan_status=model.scan_status,
                                model_sha256=model.model_sha256)
@@ -26,7 +26,7 @@ class WorkPlannerTests(unittest.TestCase):
         self.assertTrue(any(x.finding_id for x in orders))
 
     def test_incomplete_scan_blocks_all_plans(self):
-        (self.root / "broken.py").write_text("def broken(:\\n", encoding="utf-8")
+        (self.root / "broken.py").write_text("def broken(:\n", encoding="utf-8")
         model = understand_repository(self.root)
         orders = plan_findings(model.findings, scan_status=model.scan_status,
                                model_sha256=model.model_sha256)
@@ -35,7 +35,7 @@ class WorkPlannerTests(unittest.TestCase):
         self.assertTrue(all(x.status == "BLOCKED_INCOMPLETE_OR_LOW_CONFIDENCE" for x in orders))
 
     def test_ids_are_deterministic_for_same_evidence_snapshot(self):
-        (self.root / "engine.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (self.root / "engine.py").write_text("VALUE = 1\n", encoding="utf-8")
         model = understand_repository(self.root)
         first = plan_findings(model.findings, scan_status=model.scan_status,
                               model_sha256=model.model_sha256)
@@ -44,9 +44,9 @@ class WorkPlannerTests(unittest.TestCase):
         self.assertEqual([x.work_id for x in first], [x.work_id for x in second])
 
     def test_low_confidence_finding_is_not_promoted(self):
-        (self.root / "engine.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (self.root / "engine.py").write_text("VALUE = 1\n", encoding="utf-8")
         (self.root / "tests").mkdir()
-        (self.root / "tests" / "test_other.py").write_text("def test_other(): pass\\n", encoding="utf-8")
+        (self.root / "tests" / "test_other.py").write_text("def test_other(): pass\n", encoding="utf-8")
         model = understand_repository(self.root)
         low = next(x for x in model.findings if x.confidence == "LOW")
         order = plan_findings([low], scan_status="COMPLETE",
