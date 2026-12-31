@@ -162,8 +162,9 @@ class GitHubPullRequestExecutor:
         url = pr.get("html_url") if isinstance(pr, dict) else None
         pr_head = pr.get("head", {}).get("sha") if isinstance(pr, dict) else None
         pr_base = pr.get("base", {}).get("ref") if isinstance(pr, dict) else None
+        pr_base_sha = pr.get("base", {}).get("sha") if isinstance(pr, dict) else None
         if (pr_status != 201 or not isinstance(number, int) or not isinstance(url, str)
-                or pr_head != after_sha or pr_base != base_branch):
+                or pr_head != after_sha or pr_base != base_branch or pr_base_sha != base_sha):
             return PullRequestReceipt(order.work_id, "UNKNOWN", branch, base_sha, before_sha,
                                       after_sha, None, None,
                                       f"PR creation or head/base verification not confirmed (HTTP {pr_status})")
