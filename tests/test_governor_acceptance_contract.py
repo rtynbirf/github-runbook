@@ -34,7 +34,7 @@ class AcceptanceContractTests(unittest.TestCase):
 
     def test_build_and_execute_real_unittest_contract(self):
         contract = build_acceptance_contract(self.order, model_sha256=self.model.model_sha256,
-            test_paths=("tests.test_contract",), framework="unittest")
+            test_paths=("tests/test_contract.py",), framework="unittest")
         receipt = execute_acceptance_contract(contract, self.root)
         self.assertEqual(receipt.status, "PASS")
         self.assertEqual(receipt.exit_code, 0)
