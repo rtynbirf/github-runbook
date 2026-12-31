@@ -12,6 +12,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
+from pathlib import PurePosixPath
 from urllib.parse import quote
 
 from scripts.governor_work_producer import WorkOrder
@@ -52,6 +53,10 @@ class GitHubPullRequestExecutor:
         if order.kind != "replace_file":
             return PullRequestReceipt(order.work_id, "BLOCKED", None, None, None, None,
                                       None, None, "only replace_file work orders are supported")
+        relative = PurePosixPath(order.path)
+        if relative.is_absolute() or not relative.parts or any(part in {"", ".", ".."} for part in relative.parts):
+            return PullRequestReceipt(order.work_id, "BLOCKED", None, None, None, None,
+                                      None, None, "unsafe target path")
         if not order.expected_sha256 or not _DIGEST.fullmatch(order.expected_sha256):
             return PullRequestReceipt(order.work_id, "BLOCKED", None, None, None, None,
                                       None, None, "a valid expected_sha256 precondition is required")
