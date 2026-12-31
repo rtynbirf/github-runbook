@@ -1,4 +1,4 @@
-# 04. Безопасность: Dependabot, secret scanning, гигиена токенов
+# 04. Безопасность: Dependabot, secret scanning, гигиена токенов · режим: СДЕЛАТЬ
 
 ## Dependabot alerts и автоматические исправления
 

@@ -24,35 +24,6 @@
 
 </div>
 
-
-
-
-
-# github-runbook
-
-<div align="center">
-
-<a href="https://github.com/rtynbirf/github-runbook"><img src="banner.png" width="100%" alt="github-runbook — штандарт мастерской в каноне ORNAMENTAL MYTHO-REALISM"></a>
-
-</div>
-
-
-
-
-
-# github-runbook
-
-<p align="center"><img src="https://cdn.jsdelivr.net/gh/rtynbirf/github-runbook@main/.github/social-preview.png" alt="github-runbook" width="100%"></p>
-
-<div align="center">
-  <img src="https://cdn.jsdelivr.net/gh/rtynbirf/github-runbook@main/banner.png" alt="github-runbook — Настройка GitHub-репозитория: человеком — для человека" width="100%">
-</div>
-
-
-
-
-
-
 <div align="center">
   <a href="HIVE-DASHBOARD.md"><img src="https://cdn.jsdelivr.net/gh/rtynbirf/github-runbook@main/HIVE-BADGE.svg" alt="HIVE-CONTROL: живой пульт роя — 42 репо одним взглядом"></a>
 </div>
@@ -72,17 +43,32 @@ GitHub после создания репозитория предлагает ~
 
 ## Карта файлов
 
-| Файл | О чём |
-|---|---|
-| `01-sozdanie-repo.md` | Создание репозитория: сайт и API, пошагово |
-| `02-flagi-settings.md` | **Все** флаги Settings → General по-человечески, с решениями |
-| `03-vetki-i-zashchita.md` | Ветки и защита main: Free vs Pro, что реально включить |
-| `04-bezopasnost.md` | Dependabot, secret scanning, гигиена токенов |
-| `05-api-shpargalka.md` | Проверенные curl-команды на каждый пункт настройки |
-| `06-poryadok-i-backapy.md` | Теги, релизы, bundle-бэкапы, правило «всё в репе» |
-| `07-organizm-avtonomnost.md` | Органы автономности: CI, AGENTS.md, RESTORE, cron-бэкапы, релизы, issues |
-| `SOURCES.md` | Журнал верификации: живые API-тесты и веб-источники |
-| `РЕЕСТР-КОСЯКОВ-ИИ-2026-11-09.md` | Реестр косяков/ошибок/промахов ИИ (280 + волна 2026-11-09 + механизм-сессии §10): классы, корни, выводы, запреты, приёмы, чек-лист «ГОТОВО» |
+| Файл | Режим | О чём |
+|---|---|---|
+| `01-sozdanie-repo.md` | УЧИТЬСЯ | Создание репозитория: сайт и API, пошагово |
+| `02-flagi-settings.md` | НАЙТИ | **Все** флаги Settings → General по-человечески, с решениями |
+| `03-vetki-i-zashchita.md` | СДЕЛАТЬ + ПОНЯТЬ | Ветки и защита main: Free vs Pro, что реально включить |
+| `04-bezopasnost.md` | СДЕЛАТЬ | Dependabot, secret scanning, гигиена токенов |
+| `05-api-shpargalka.md` | НАЙТИ | Проверенные curl-команды на каждый пункт настройки |
+| `06-poryadok-i-backapy.md` | СДЕЛАТЬ | Теги, релизы, bundle-бэкапы, правило «всё в репе» |
+| `07-organizm-avtonomnost.md` | ПОНЯТЬ | Органы автономности: CI, AGENTS.md, RESTORE, cron-бэкапы, релизы, issues |
+| `SVOD-ODNO.md` | ПОНЯТЬ + СДЕЛАТЬ | Свод «ОДНО» v1.0 — единая грамматика оформления корпуса: АТОМ = РЕЖИМ × ДОВЕРИЕ × АДРЕСАТ |
+| `SOURCES.md` | ДОВЕРИЕ (журнал) | Журнал верификации: живые API-тесты и веб-источники |
+| `РЕЕСТР-КОСЯКОВ-ИИ-2026-11-09.md` | ШРАМЫ (реестр) | Реестр косяков/ошибок/промахов ИИ (280 + волна 2026-11-09 + механизм-сессии §10): классы, корни, выводы, запреты, приёмы, чек-лист «ГОТОВО» |
+
+Режим — нужда читателя (УЧИТЬСЯ / СДЕЛАТЬ / НАЙТИ / ПОНЯТЬ); доверие — ✅ live / 🔎 источник / ⚠️ ориентир; адресат — человек / агент / машина. Оси и законы — `SVOD-ODNO.md`.
+
+## Структура корпуса (мембрана слоёв)
+
+Корпус трёхслойный. Доли замерены live на `main @ 2c773708` (2026-12-31, `SOURCES.md` A-56…A-58):
+
+| Слой | Что живёт | Доля |
+|---|---|---|
+| Ядро — человеку | главы `01–07`, `README`, `SVOD-ODNO`, `SOURCES`, community-файлы (`CHANGELOG`, `TODO`, `KNOWN_ISSUES`, `CONTRIBUTING`, `SECURITY`) | 14 файлов, ≈99 КБ ≈ 4% |
+| Конституция — агенту и машине | `AGENTS.md`, `GENESIS-GITHUB-GOVERNOR.md`, `llms.txt` | 3 файла |
+| Органы роя | `scripts/`, `tests/`, `.github/workflows/`, `ДОМ/`, `pentad/`, ledgers, отчёты волн | 163 файла ≈ 96% |
+
+Мануал — это ядро; остальное — органы, обслуживающие его и флот. Чужие агенты: вы в слое роя, мануал не перекраивайте.
 
 ## Быстрый путь: 15 минут на новый репозиторий
 
