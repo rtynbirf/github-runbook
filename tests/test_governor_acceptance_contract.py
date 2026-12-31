@@ -56,6 +56,22 @@ class AcceptanceContractTests(unittest.TestCase):
             build_acceptance_contract(self.order, model_sha256=self.model.model_sha256,
                 test_paths=("tests/test_contract.py",), framework="shell")
 
+    def test_executor_revalidates_directly_constructed_contract(self):
+        contract = build_acceptance_contract(self.order, model_sha256=self.model.model_sha256,
+            test_paths=("tests/test_contract.py",))
+        forged = replace(contract, framework="shell")
+        receipt = execute_acceptance_contract(forged, self.root)
+        self.assertEqual(receipt.status, "BLOCKED")
+        self.assertIn("unsupported test framework", receipt.reason)
+
+    def test_executor_rejects_empty_criteria_and_invalid_timeout(self):
+        contract = build_acceptance_contract(self.order, model_sha256=self.model.model_sha256,
+            test_paths=("tests/test_contract.py",))
+        forged = replace(contract, acceptance_criteria=())
+        self.assertEqual(execute_acceptance_contract(forged, self.root).status, "BLOCKED")
+        self.assertEqual(execute_acceptance_contract(contract, self.root, timeout_seconds=0).status,
+                         "BLOCKED")
+
     def test_rejects_missing_or_duplicate_test_paths(self):
         for paths in [(), ("tests/test_contract.py", "tests/test_contract.py")]:
             with self.assertRaises(ValueError):
