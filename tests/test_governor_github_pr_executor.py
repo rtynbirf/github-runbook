@@ -35,7 +35,7 @@ class PullRequestExecutorTests(unittest.TestCase):
         self.assertEqual(receipt.pull_number, 73)
         self.assertEqual(receipt.base_sha, "a" * 40)
         self.assertEqual(receipt.after_sha, "c" * 40)
-        self.assertEqual([x[0] for x in calls], ["GET", "GET", "POST", "PUT", "POST"])
+        self.assertEqual([x[0] for x in calls], ["GET", "GET", "POST", "PUT", "GET", "POST"])
         self.assertEqual(calls[-1][2]["base"], "main")
 
     def test_pr_with_unexpected_head_sha_is_not_accepted(self):
@@ -89,9 +89,9 @@ class PullRequestExecutorTests(unittest.TestCase):
                 return 200, {"object": {"sha": "a" * 40}}
             if get_count == 2:
                 return 200, {"sha": "b" * 40, "encoding": "base64",
-                             "content": base64.b64encode(b"VALUE = 1\\n").decode()}
+                             "content": base64.b64encode(b"VALUE = 1\n").decode()}
             return 200, {"sha": "e" * 40, "encoding": "base64",
-                         "content": base64.b64encode(b"UNEXPECTED = 9\\n").decode()}
+                         "content": base64.b64encode(b"UNEXPECTED = 9\n").decode()}
         def post(path, body):
             post_calls.append(path)
             if path.endswith("/git/refs"):
