@@ -68,7 +68,7 @@ class PullRequestExecutorTests(unittest.TestCase):
             if "/git/ref/" in path:
                 return 200, {"object": {"sha": "a" * 40}}
             return 200, {"sha": "b" * 40, "encoding": "base64",
-                         "content": base64.b64encode(b"VALUE = 1\\n").decode()}
+                         "content": base64.b64encode(b"VALUE = 1\n").decode()}
         def post(path, body):
             calls.append(path)
             if path.endswith("/git/refs"):
