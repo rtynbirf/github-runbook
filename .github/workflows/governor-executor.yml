@@ -1,0 +1,101 @@
+name: GENESIS Governor — GitHub executor pilot
+
+on:
+  pull_request:
+    paths:
+      - "scripts/governor_github_executor.py"
+      - "scripts/governor_core.py"
+      - "tests/test_governor_github_executor.py"
+      - "tests/test_governor_core.py"
+      - "tests/test_governor_github_adapter.py"
+      - "tests/test_governor_work_producer.py"
+      - ".github/workflows/governor-executor.yml"
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: "Execute one bounded create-file work order and open a draft PR"
+        type: boolean
+        required: true
+        default: false
+      repository:
+        description: "Pilot target (must be owned by rtynbirf)"
+        type: string
+        required: true
+        default: "rtynbirf/github-runbook"
+      base_ref:
+        description: "Exact target branch"
+        type: string
+        required: true
+        default: "main"
+      base_sha:
+        description: "Full 40-character SHA currently at base_ref"
+        type: string
+        required: true
+      work_order_json:
+        description: "JSON object: work_id, kind=create_file, path under governor-generated/, content, rationale"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: genesis-governor-executor-\${{ github.event_name }}-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Compile governor modules and tests
+        run: |
+          python3 --version
+          python3 -m py_compile \
+            scripts/governor_core.py \
+            scripts/governor_github_adapter.py \
+            scripts/governor_work_producer.py \
+            scripts/governor_github_executor.py \
+            tests/test_governor_core.py \
+            tests/test_governor_github_adapter.py \
+            tests/test_governor_work_producer.py \
+            tests/test_governor_github_executor.py
+      - name: Run deterministic governor tests
+        run: |
+          python3 -m unittest discover -s tests -p 'test_governor_core.py' -v
+          python3 -m unittest discover -s tests -p 'test_governor_github_adapter.py' -v
+          python3 -m unittest discover -s tests -p 'test_governor_work_producer.py' -v
+          python3 -m unittest discover -s tests -p 'test_governor_github_executor.py' -v
+
+  execute-one-work-order:
+    if: \${{ github.event_name == 'workflow_dispatch' && inputs.execute }}
+    needs: contract-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Execute only after the contract tests pass
+        env:
+          GOVERNOR_WRITE_TOKEN: \${{ secrets.GOVERNOR_WRITE_TOKEN }}
+          GITHUB_TOKEN: \${{ github.token }}
+          GOVERNOR_REPOSITORY: \${{ inputs.repository }}
+          GOVERNOR_BASE_REF: \${{ inputs.base_ref }}
+          GOVERNOR_BASE_SHA: \${{ inputs.base_sha }}
+          GOVERNOR_WORK_ORDER_JSON: \${{ inputs.work_order_json }}
+        run: |
+          if [ -z "$GOVERNOR_WRITE_TOKEN" ]; then
+            echo "BLOCKED: GOVERNOR_WRITE_TOKEN secret is not configured."
+            exit 2
+          fi
+          python3 scripts/governor_github_executor.py \
+            --repository "$GOVERNOR_REPOSITORY" \
+            --base-ref "$GOVERNOR_BASE_REF" \
+            --base-sha "$GOVERNOR_BASE_SHA" \
+            --work-order-json "$GOVERNOR_WORK_ORDER_JSON"
