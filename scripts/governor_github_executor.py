@@ -288,11 +288,14 @@ def main() -> int:
         writer = GitHubClient(os.environ.get("GOVERNOR_WRITE_TOKEN", ""))
         verifier = GitHubClient(os.environ.get("GITHUB_TOKEN", ""))
         writer_status, writer_identity = writer.request("GET", "/user")
-        verifier_status, verifier_identity = verifier.request("GET", "/installation/repositories?per_page=1")
+        verifier_status, verifier_identity = verifier.request("GET", "/installation/repositories?per_page=100&page=1")
         if writer_status != 200 or not isinstance(writer_identity, dict) or not writer_identity.get("login"):
             raise ExecutorError("writer principal could not be authenticated")
-        if verifier_status != 200 or not isinstance(verifier_identity, dict) or "repositories" not in verifier_identity:
+        if verifier_status != 200 or not isinstance(verifier_identity, dict) or not isinstance(verifier_identity.get("repositories"), list):
             raise ExecutorError("read-only GitHub Actions installation token could not be authenticated")
+        installed_repositories = {item.get("full_name") for item in verifier_identity["repositories"] if isinstance(item, dict)}
+        if args.repository not in installed_repositories:
+            raise ExecutorError("read-only verifier installation does not include the target repository")
         result = execute_create_file(
             repository=args.repository,
             base_ref=args.base_ref,
