@@ -7,7 +7,7 @@ Status: IMPLEMENTED ON A FEATURE BRANCH; not yet merged or exercised against a l
 This pilot closes one explicit gap in the GENESIS Governor contract: a bounded GitHub executor that converts one already-approved work order into an isolated branch and a draft pull request.
 
 The first adapter intentionally supports only:
-- repositories owned by rtynbirf;
+- a single repository owned by rtynbirf and explicitly present in the workflow installation token's accessible-repositories response; the initial target is github-runbook;
 - one new file under governor-generated/;
 - UTF-8 payloads up to 32 KiB;
 - a full base commit SHA that must still be the current base-ref head;
