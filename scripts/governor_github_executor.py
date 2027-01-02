@@ -142,7 +142,7 @@ def execute_create_file(
                                f"file creation failed (HTTP {put_status}); isolated branch retained for diagnosis")
 
     verify_ref_status, verify_ref = verifier_get(
-        f"{root}/git/ref/heads/{urllib.parse.quote(branch, safe='')}"
+        f"{root}/git/ref/heads/{urllib.parse.quote(branch, safe='/')}"
     )
     verify_file_status, verify_file = verifier_get(
         f"{root}/contents/{urllib.parse.quote(path, safe='/')}?ref={commit_sha}"
