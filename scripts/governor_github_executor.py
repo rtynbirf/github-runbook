@@ -182,7 +182,7 @@ def execute_create_file(
         executor_principal=executor_principal,
         verifier_principal=verifier_principal,
         executor_implementation="governor_github_executor.v1",
-        verifier_implementation="governor_github_readback.v1",
+        verifier_implementation="governor_github_readonly_client.v1",
         verifier_read_only=True,
         verification_status=EvidenceStatus.OBSERVED,
         verification_evidence_id=f"github-readback:{commit_sha}:{blob_sha}",
@@ -274,6 +274,42 @@ class GitHubClient:
             return 0, {}
 
 
+
+class GitHubReadOnlyClient:
+    """Independent GET-only implementation used for post-write verification."""
+
+    def __init__(self, token: str):
+        if not token:
+            raise ExecutorError("required read-only verifier token is missing")
+        self.token = token
+
+    def get(self, path: str) -> tuple[int, Any]:
+        request = urllib.request.Request(
+            API + path,
+            method="GET",
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "genesis-governor-readonly-verifier",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read()
+                return response.status, json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as error:
+            raw = error.read()
+            try:
+                payload = json.loads(raw) if raw else {}
+            except json.JSONDecodeError:
+                payload = {}
+            return error.code, payload
+        except (TimeoutError, urllib.error.URLError):
+            return 0, {}
+
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
@@ -286,9 +322,9 @@ def main() -> int:
         if not isinstance(work_order, dict):
             raise ExecutorError("work order must be a JSON object")
         writer = GitHubClient(os.environ.get("GOVERNOR_WRITE_TOKEN", ""))
-        verifier = GitHubClient(os.environ.get("GITHUB_TOKEN", ""))
+        verifier = GitHubReadOnlyClient(os.environ.get("GITHUB_TOKEN", ""))
         writer_status, writer_identity = writer.request("GET", "/user")
-        verifier_status, verifier_identity = verifier.request("GET", "/installation/repositories?per_page=100&page=1")
+        verifier_status, verifier_identity = verifier.get("/installation/repositories?per_page=100&page=1")
         if writer_status != 200 or not isinstance(writer_identity, dict) or not writer_identity.get("login"):
             raise ExecutorError("writer principal could not be authenticated")
         if verifier_status != 200 or not isinstance(verifier_identity, dict) or not isinstance(verifier_identity.get("repositories"), list):
@@ -303,7 +339,7 @@ def main() -> int:
             work_order=work_order,
             executor_get=lambda path: writer.request("GET", path),
             executor_write=writer.request,
-            verifier_get=lambda path: verifier.request("GET", path),
+            verifier_get=verifier.get,
             executor_principal=f"user:{writer_identity['login']}",
             verifier_principal="github-actions[bot]:repository-installation",
         )
