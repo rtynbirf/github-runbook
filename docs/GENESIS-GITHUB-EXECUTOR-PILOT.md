@@ -29,7 +29,7 @@ It does not replace existing HIVE discovery, the Governor FSM, evidence evaluati
 
 ## Activation
 
-The workflow's manual dispatch defaults execute=false. Contract tests run on pull requests and manual dispatches. To exercise a live write, the repository owner must configure GOVERNOR_WRITE_TOKEN in GitHub Actions secrets and manually dispatch with:
+The workflow's manual dispatch defaults execute=false. Contract tests run on pull requests and manual dispatches. To exercise a live write, the repository owner must configure GOVERNOR_WRITE_TOKEN in GitHub Actions secrets and manually dispatch the workflow from main (the secret-bearing job refuses any other ref) with:
 - execute=true;
 - repository=rtynbirf/github-runbook;
 - base_ref=main;
