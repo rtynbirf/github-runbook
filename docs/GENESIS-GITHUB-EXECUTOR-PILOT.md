@@ -21,7 +21,7 @@ It does not replace existing HIVE discovery, the Governor FSM, evidence evaluati
 ## Trust boundaries
 
 - Writer: GOVERNOR_WRITE_TOKEN, a fine-grained token limited to this pilot repository with Contents read/write and Pull requests read/write.
-- Verifier: the workflow-scoped GITHUB_TOKEN with only contents:read and pull-requests:read.
+- Verifier: the workflow-scoped GITHUB_TOKEN with only contents:read and pull-requests:read. The executor checks the installation-token type through GET /installation/repositories (not the JWT-only GET /installation endpoint) and records the workflow installation principal as github-actions[bot].
 - The executor checks both authenticated principals and refuses if they are not distinct.
 - A successful write is not its own proof. The verifier re-reads the branch ref, file bytes, blob SHA, and draft PR metadata.
 - If read-back differs, the executor attempts to delete only the exact blob it created. If rollback cannot be confirmed, the result remains FAILED.
