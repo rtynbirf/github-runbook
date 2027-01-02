@@ -27,3 +27,19 @@ jobs:
           # канон заглушек: незавершённость = форма с двоеточием (канон repo-doctrine agentic/ЗАДАЧА-01); TODO.md/ПУЛЬС ментионы мемо-файлов волны ×5 не заглушки (чинит красный 42804447581 на eb2cab9)
           ! grep -rn -e 'TODO:' -e '【' --include='*.md' .
           ! grep -rnE 'github_pat_[A-Za-z0-9]{40,}' --include='*.md' .
+
+      - name: GENESIS Governor deterministic contracts
+        run: |
+          python3 -m py_compile \
+            scripts/governor_core.py \
+            scripts/governor_github_adapter.py \
+            scripts/governor_work_producer.py \
+            scripts/governor_github_executor.py \
+            tests/test_governor_core.py \
+            tests/test_governor_github_adapter.py \
+            tests/test_governor_work_producer.py \
+            tests/test_governor_github_executor.py
+          python3 -m unittest discover -s tests -p 'test_governor_core.py' -v
+          python3 -m unittest discover -s tests -p 'test_governor_github_adapter.py' -v
+          python3 -m unittest discover -s tests -p 'test_governor_work_producer.py' -v
+          python3 -m unittest discover -s tests -p 'test_governor_github_executor.py' -v
