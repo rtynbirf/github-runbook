@@ -71,7 +71,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_governor_github_executor.py' -v
 
   execute-one-work-order:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.execute }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.execute && github.ref == 'refs/heads/main' }}
     needs: contract-tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
