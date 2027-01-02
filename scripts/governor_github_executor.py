@@ -288,11 +288,11 @@ def main() -> int:
         writer = GitHubClient(os.environ.get("GOVERNOR_WRITE_TOKEN", ""))
         verifier = GitHubClient(os.environ.get("GITHUB_TOKEN", ""))
         writer_status, writer_identity = writer.request("GET", "/user")
-        verifier_status, verifier_identity = verifier.request("GET", "/installation")
+        verifier_status, verifier_identity = verifier.request("GET", "/installation/repositories?per_page=1")
         if writer_status != 200 or not isinstance(writer_identity, dict) or not writer_identity.get("login"):
             raise ExecutorError("writer principal could not be authenticated")
-        if verifier_status != 200 or not isinstance(verifier_identity, dict) or not verifier_identity.get("id"):
-            raise ExecutorError("read-only GitHub App installation principal could not be authenticated")
+        if verifier_status != 200 or not isinstance(verifier_identity, dict) or "repositories" not in verifier_identity:
+            raise ExecutorError("read-only GitHub Actions installation token could not be authenticated")
         result = execute_create_file(
             repository=args.repository,
             base_ref=args.base_ref,
@@ -302,7 +302,7 @@ def main() -> int:
             executor_write=writer.request,
             verifier_get=lambda path: verifier.request("GET", path),
             executor_principal=f"user:{writer_identity['login']}",
-            verifier_principal=f"github-app-installation:{verifier_identity['id']}",
+            verifier_principal="github-actions[bot]:repository-installation",
         )
         print(json.dumps(asdict(result), ensure_ascii=False, indent=2, sort_keys=True))
         return 0 if result.status == "VERIFIED_DRAFT_PR" else 2
