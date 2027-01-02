@@ -41,7 +41,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: genesis-governor-executor-\${{ github.event_name }}-\${{ github.ref }}
+  group: genesis-governor-executor-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -71,7 +71,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_governor_github_executor.py' -v
 
   execute-one-work-order:
-    if: \${{ github.event_name == 'workflow_dispatch' && inputs.execute }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.execute }}
     needs: contract-tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -83,12 +83,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Execute only after the contract tests pass
         env:
-          GOVERNOR_WRITE_TOKEN: \${{ secrets.GOVERNOR_WRITE_TOKEN }}
-          GITHUB_TOKEN: \${{ github.token }}
-          GOVERNOR_REPOSITORY: \${{ inputs.repository }}
-          GOVERNOR_BASE_REF: \${{ inputs.base_ref }}
-          GOVERNOR_BASE_SHA: \${{ inputs.base_sha }}
-          GOVERNOR_WORK_ORDER_JSON: \${{ inputs.work_order_json }}
+          GOVERNOR_WRITE_TOKEN: ${{ secrets.GOVERNOR_WRITE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GOVERNOR_REPOSITORY: ${{ inputs.repository }}
+          GOVERNOR_BASE_REF: ${{ inputs.base_ref }}
+          GOVERNOR_BASE_SHA: ${{ inputs.base_sha }}
+          GOVERNOR_WORK_ORDER_JSON: ${{ inputs.work_order_json }}
         run: |
           if [ -z "$GOVERNOR_WRITE_TOKEN" ]; then
             echo "BLOCKED: GOVERNOR_WRITE_TOKEN secret is not configured."
