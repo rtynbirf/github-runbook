@@ -102,6 +102,8 @@ class GitHubExecutorTests(unittest.TestCase):
         self.assertEqual(result.branch, "governor/0123456789abcdef")
         self.assertEqual(result.pull_request, 7)
         self.assertIsNotNone(result.receipt)
+        self.assertNotEqual(result.receipt["executor_implementation"], result.receipt["verifier_implementation"])
+        self.assertTrue(result.receipt["verifier_read_only"])
         self.assertEqual(len(fake.writes), 3)
 
     def test_stale_base_sha_blocks_before_writes(self):
